@@ -1102,13 +1102,18 @@ unsigned shim_trace_count(unsigned *lost) {
 
 // ---------------------------------------------------------------------------------------
 // The SPINB interface serves two hardware lines: Spinball's (spinb.c, whose manual command
-// is spinb_sndCmd_w) and Inder's (inder.c), whose machine inits put their own handler in
-// the interface (`sndbrd_setManCmd`: snd_w or snd2_w), which takes its commands otherwise.
+// is spinb_sndCmd_w) and Inder's (inder.c), whose machine inits give the board a handler of
+// their own (`sndbrd_setManCmd`: snd_w or snd2_w), which takes its commands otherwise.
+// PinMAME keeps that handler in sndbrd.c's own table, out of the interface, which still
+// names spinb_sndCmd_w: Inder's machines are told by their driver, written in indergames.c.
 // 1 when the running machine's SPINB board is Spinball's own.
 extern WRITE_HANDLER(spinb_sndCmd_w);
 int shim_spinb_own(int board) {
   const struct sndbrdIntf *b = board_intf(board);
-  return b && b->manCmd_w == spinb_sndCmd_w;
+  const char *src = Machine->gamedrv ? Machine->gamedrv->source_file : NULL;
+  if (!b || b->manCmd_w != spinb_sndCmd_w)
+    return 0;
+  return !(src && strstr(src, "indergames"));
 }
 
 // Inder's first machines (indergames.c: Brave Team, INDER0; Canasta '86, INDER1) name the
