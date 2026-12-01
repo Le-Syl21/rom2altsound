@@ -29,5 +29,5 @@ eframe = { version = "0.36", default-features = false, features = [
     "wayland",
     "x11",
 ] }
-rfd = "0.17"
+rfd = "0.18"
 sys-locale = "0.3"
