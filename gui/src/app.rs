@@ -1074,7 +1074,7 @@ impl eframe::App for App {
             let rect = ctx.content_rect();
             let painter = ctx.layer_painter(egui::LayerId::new(
                 egui::Order::Foreground,
-                egui::Id::new("drop"),
+                egui::Id::unique("drop"),
             ));
             painter.rect_filled(rect, 0.0, Color32::from_black_alpha(160));
             painter.text(
