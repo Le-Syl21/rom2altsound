@@ -2959,7 +2959,7 @@ dependencies = [
 
 [[package]]
 name = "rom2altsound"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "cc",
  "clap",
@@ -2974,7 +2974,7 @@ dependencies = [
 
 [[package]]
 name = "rom2altsound-ced"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "hound",
  "rom2altsound",
@@ -2983,7 +2983,7 @@ dependencies = [
 
 [[package]]
 name = "rom2altsound-cli"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "rom2altsound",
  "rom2altsound-ced",
@@ -2991,7 +2991,7 @@ dependencies = [
 
 [[package]]
 name = "rom2altsound-gui"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "clap",
  "eframe",

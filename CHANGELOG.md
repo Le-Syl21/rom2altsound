@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0 (2026-12-02)
+
+- **PinMAME upstream master inside.** The bundled PinMAME follows upstream again: ten of our
+  thirteen sound-log changes are merged there now. Upstream brings the ymfm sync with MAME, the
+  MC6840 stream and the float mixing option. Our branch keeps the rest: Tabart (L'Hexagone),
+  System 3 World Cup and Disco Fever, Stern SAM, the Mr. Game CMOS hard reset, and the BSMT2000
+  low-level emulation on by default.
+- **Catalog remeasured on that PinMAME.** 745 of the 779 measured sets move by less than 0.5 LU.
+  The Alvin G. games (BSMT2000) come up by 6 to 15 LU with the chip's low-level emulation.
+  Zankor's German speech set gets the 47 commands the previous run missed. The System 6-7 sets
+  write their solenoid-line duplicates as aliases.
+- **Inder games extract their own sounds again.** Since a PinMAME change, the Inder machines were
+  taken for Spinball's, and all their commands played the background music (Clown: 122 files of
+  music instead of its 20 sounds). They are now recognised by their driver.
+- The window is on egui 0.38; dependencies updated.
+
 ## 0.7.0 (2026-11-24)
 
 - **The extraction engine is a library on crates.io.** `rom2altsound::extract` makes the
