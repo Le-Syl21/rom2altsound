@@ -1,8 +1,9 @@
 # Machines without a sound board
 
 The `SNDBRD_NONE` sets that are not Stern SAM (the "NONE (other)" row of
-[board support](../board-support.md)). Stern SAM is also `SNDBRD_NONE` in PinMAME but is
-read from its ROM image instead: see [Stern SAM](stern-sam.md#sndbrd_none_sam). The
+[board support](../board-support.md)). Stern SAM and Stern SPIKE 1 are also `SNDBRD_NONE` in
+PinMAME but are read from their ROM files instead: see [Stern SAM](stern-sam.md#sndbrd_none_sam)
+and [Stern SPIKE 1](stern-spike1.md#sndbrd_none_spike1) (counted here until the next survey). The
 common method is in [common.md](common.md); here it stops before the first command.
 
 ## <a name="sndbrd_none_other"></a>SNDBRD_NONE (other)

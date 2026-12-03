@@ -21,7 +21,8 @@
 //!
 //! Supported boards: Williams/Bally DCS and Pinball 2000, WPC (WPC89/WPCS), System 11, Data
 //! East and Sega/Stern Whitestar (BSMT2000), Bally Cheap Squeak / Turbo Cheap Squeak and the
-//! early Bally boards; Stern SAM is read statically from its ROM image. Building needs a C
+//! early Bally boards; Stern SAM is read statically from its ROM image, Stern SPIKE 1 from
+//! its game program and `image.bin`. Building needs a C
 //! and C++ compiler and CMake (PinMAME is compiled from the sources shipped in the crate).
 //!
 //! An audio tagger names and types the sounds nobody named: see [`tags`]. The `page` feature
@@ -81,6 +82,8 @@ mod seqstate;
 mod sha1;
 mod soundsdat;
 mod soundsdat_gen;
+mod spike1;
+mod spike1pack;
 pub mod tags;
 mod volume;
 mod zipread;
@@ -113,7 +116,8 @@ Supported boards: Williams/Bally DCS, Pinball 2000 (DCS2), WPC (WPC89/WPCS), Sys
 early Bally boards (Sounds Plus -51/-56, Squawk & Talk -61). Stern SAM has no sound board: its sounds are read from the ROM image (every sound, every
 song as one file, at full scale); its AltSound files, keyed by the game's sound
 calls, play in a PinMAME with the change that logs the game's sound call (SAM sends no sound
-command; docs/pinmame-patches 0014, not upstream). The boards that
+command; docs/pinmame-patches 0014, not upstream). Stern SPIKE 1 the same, from the set's
+`game` and `image.bin` (checked on Ghostbusters); no PinMAME reports its calls yet. The boards that
 take no sound command (Stern SB-300, Atari, Romstar's Goofy Hoops) are game-driven:
 the game, left running, is asked for each of its sounds as its own code does; their
 files are keyed by the game's internal sound ids and do not play in VPinball.
@@ -356,7 +360,7 @@ pub struct Cli {
     #[arg(long)]
     skip_done: bool,
     /// For a front end: every ROM's progress on stdout, one JSON object per line, each
-    /// with its "rom" and "stage": "start" (with "out"), "cold-boot", "boot", "sam",
+    /// with its "rom" and "stage": "start" (with "out"), "cold-boot", "boot", "sam", "spike1",
     /// "record" (with "pass", "done", "total", "id", "name": the command being recorded,
     /// "done" of "total" in that pass), "pack", then "done" (with "status": ok, failed or
     /// not_applicable, "written", "out", "secs", "error" or "reason", and "skipped" with
@@ -669,6 +673,11 @@ fn run(cli: &Cli, job: &Job) -> Result<(), String> {
         progress::phase("sam");
         return sampack::run(cli, job, &vpm);
     }
+    // Stern SPIKE 1: the same, from the game program and image.bin.
+    if spike1pack::is_spike1(job) {
+        progress::phase("spike1");
+        return spike1pack::run(cli, job, &work_dir()?);
+    }
     let factory = if cli.factory() {
         progress::phase("cold-boot");
         Some(cold_boot(cli, job, &vpm)?)
@@ -976,7 +985,7 @@ fn borrow_plan(cli: &Cli, job: &Job) -> Result<Option<borrow::Plan>, String> {
     let Some(donor) = &cli.sound_rom_from else {
         return Ok(None);
     };
-    if sam::sam_set(&job.rom).is_some() {
+    if sam::sam_set(&job.rom).is_some() || spike1::spike1_set(&job.rom).is_some() {
         return Ok(None);
     }
     let dirs = vec![job.roms.clone(), PathBuf::from("roms"), PathBuf::from(".")];

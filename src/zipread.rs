@@ -46,6 +46,9 @@ pub fn list(path: &Path) -> Result<Vec<Entry>, String> {
     if cd_off == 0xFFFF_FFFF || cd_size == 0xFFFF_FFFF {
         return Err(format!("{}: zip64 is not supported", path.display()));
     }
+    if cd_off.saturating_add(cd_size) > len {
+        return Err(format!("{}: bad central directory", path.display()));
+    }
     let mut cd = vec![0u8; cd_size as usize];
     f.seek(SeekFrom::Start(cd_off)).map_err(err)?;
     f.read_exact(&mut cd).map_err(err)?;
@@ -92,6 +95,95 @@ pub fn read(path: &Path, e: &Entry) -> Result<Vec<u8>, String> {
         return Err(err(format!("CRC32 {crc:08x}, {:08x} expected", e.crc32)));
     }
     Ok(bytes)
+}
+
+/// Where a member's stored bytes start in the zip file.
+pub fn data_offset(path: &Path, e: &Entry) -> Result<u64, String> {
+    let err = |m: String| format!("{} ({}): {m}", path.display(), e.name);
+    let mut f = File::open(path).map_err(|x| err(x.to_string()))?;
+    let mut lh = [0u8; 30];
+    f.seek(SeekFrom::Start(e.local_header))
+        .and_then(|_| f.read_exact(&mut lh))
+        .map_err(|x| err(x.to_string()))?;
+    if lh[..4] != *b"PK\x03\x04" {
+        return Err(err("bad local header".into()));
+    }
+    Ok(e.local_header + 30 + u16_at(&lh, 26) as u64 + u16_at(&lh, 28) as u64)
+}
+
+/// Passes one member's data, inflated, to `sink` a piece at a time (a member of any size
+/// in a bounded memory), and checks its size and its CRC32.
+pub fn stream(
+    path: &Path,
+    e: &Entry,
+    sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+) -> Result<(), String> {
+    use miniz_oxide::inflate::stream::{InflateState, inflate};
+    use miniz_oxide::{DataFormat, MZFlush, MZStatus};
+    let err = |m: String| format!("{} ({}): {m}", path.display(), e.name);
+    let mut f = File::open(path).map_err(|x| err(x.to_string()))?;
+    f.seek(SeekFrom::Start(data_offset(path, e)?))
+        .map_err(|x| err(x.to_string()))?;
+    let mut left = e.compressed;
+    let mut crc = Crc32::default();
+    let mut total = 0u64;
+    let mut take = |data: &[u8]| -> Result<(), String> {
+        total += data.len() as u64;
+        if total > e.size {
+            return Err(err(format!("more than the {} bytes listed", e.size)));
+        }
+        crc.update(data);
+        sink(data)
+    };
+    let mut buf = vec![0u8; 256 << 10];
+    let mut fill = |buf: &mut [u8]| -> Result<usize, String> {
+        let n = (buf.len() as u64).min(left) as usize;
+        f.read_exact(&mut buf[..n])
+            .map_err(|x| err(x.to_string()))?;
+        left -= n as u64;
+        Ok(n)
+    };
+    match e.method {
+        0 => loop {
+            let n = fill(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            take(&buf[..n])?;
+        },
+        8 => {
+            let mut state = InflateState::new_boxed(DataFormat::Raw);
+            let mut out = vec![0u8; 256 << 10];
+            'member: loop {
+                let n = fill(&mut buf)?;
+                let mut input = &buf[..n];
+                loop {
+                    let r = inflate(&mut state, input, &mut out, MZFlush::None);
+                    input = &input[r.bytes_consumed..];
+                    take(&out[..r.bytes_written])?;
+                    match r.status {
+                        Ok(MZStatus::StreamEnd) => break 'member,
+                        // Ok: more to do; a buffer error: more input is needed.
+                        Ok(_) if r.bytes_consumed + r.bytes_written > 0 => {}
+                        Ok(_) | Err(miniz_oxide::MZError::Buf) => break,
+                        Err(x) => return Err(err(format!("inflate: {x:?}"))),
+                    }
+                }
+                if n == 0 {
+                    return Err(err("inflate: the data ends early".into()));
+                }
+            }
+        }
+        m => return Err(err(format!("compression method {m} is not supported"))),
+    }
+    if total != e.size {
+        return Err(err(format!("{total} bytes, {} expected", e.size)));
+    }
+    let crc = crc.value();
+    if crc != e.crc32 {
+        return Err(err(format!("CRC32 {crc:08x}, {:08x} expected", e.crc32)));
+    }
+    Ok(())
 }
 
 /// One member's stored bytes, as they are in the zip (compressed with `e.method`), for
@@ -178,27 +270,48 @@ impl Writer {
     }
 }
 
+/// A CRC-32 (IEEE, as zip uses it) fed a piece at a time.
+pub struct Crc32(u32);
+
+impl Default for Crc32 {
+    fn default() -> Self {
+        Crc32(!0)
+    }
+}
+
+impl Crc32 {
+    pub fn update(&mut self, data: &[u8]) {
+        static TABLE: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
+        let t = TABLE.get_or_init(|| {
+            let mut t = [0u32; 256];
+            for (i, e) in t.iter_mut().enumerate() {
+                let mut c = i as u32;
+                for _ in 0..8 {
+                    c = if c & 1 != 0 {
+                        0xEDB8_8320 ^ (c >> 1)
+                    } else {
+                        c >> 1
+                    };
+                }
+                *e = c;
+            }
+            t
+        });
+        self.0 = data.iter().fold(self.0, |c, &b| {
+            t[((c ^ b as u32) & 0xFF) as usize] ^ (c >> 8)
+        });
+    }
+
+    pub fn value(&self) -> u32 {
+        !self.0
+    }
+}
+
 /// CRC-32 (IEEE, as zip uses it).
 pub fn crc32(data: &[u8]) -> u32 {
-    static TABLE: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
-    let t = TABLE.get_or_init(|| {
-        let mut t = [0u32; 256];
-        for (i, e) in t.iter_mut().enumerate() {
-            let mut c = i as u32;
-            for _ in 0..8 {
-                c = if c & 1 != 0 {
-                    0xEDB8_8320 ^ (c >> 1)
-                } else {
-                    c >> 1
-                };
-            }
-            *e = c;
-        }
-        t
-    });
-    !data.iter().fold(!0u32, |c, &b| {
-        t[((c ^ b as u32) & 0xFF) as usize] ^ (c >> 8)
-    })
+    let mut c = Crc32::default();
+    c.update(data);
+    c.value()
 }
 
 #[cfg(test)]
@@ -274,6 +387,53 @@ mod tests {
         assert_eq!(l[1].name, "dir/b.bin");
         assert_eq!(read(&p, &l[1]).unwrap(), b"raw");
         assert_eq!(read_raw(&p, &l[1]).unwrap(), b"raw");
+        for e in &l {
+            let mut got = Vec::new();
+            stream(&p, e, &mut |d| {
+                got.extend_from_slice(d);
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(got, read(&p, e).unwrap());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn large_members_stream_and_damaged_ones_are_refused() {
+        // Compressible and not, over several buffers.
+        let mut x = 1u32;
+        let data: Vec<u8> = (0..1_500_000u32)
+            .map(|i| {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                if i % 3 == 0 { (x >> 24) as u8 } else { 7 }
+            })
+            .collect();
+        let mut w = Writer::default();
+        w.add("big.bin", &data);
+        let zip = w.finish();
+        let dir = std::env::temp_dir().join(format!("rom2altsound-zips-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("s.zip");
+        std::fs::write(&p, &zip).unwrap();
+        let mut e = list(&p).unwrap().remove(0);
+        let mut got = Vec::new();
+        let mut sink = |d: &[u8]| {
+            got.extend_from_slice(d);
+            Ok(())
+        };
+        stream(&p, &e, &mut sink).unwrap();
+        assert!(got == data);
+        // Listed smaller, cut short, or with another CRC32: an error, never more data.
+        let mut none = |_: &[u8]| Ok(());
+        e.size -= 1;
+        assert!(stream(&p, &e, &mut none).is_err());
+        e.size += 1;
+        e.compressed /= 2;
+        assert!(stream(&p, &e, &mut none).is_err());
+        e.compressed *= 2;
+        e.crc32 ^= 1;
+        assert!(stream(&p, &e, &mut none).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

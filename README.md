@@ -30,7 +30,8 @@ Give it a ROM zip (`afm_113b.zip`) and it:
    that was measured.
 
 Stern SAM machines have no sound board to drive: their sounds are read straight from the
-ROM image instead (see [Stern SAM](#stern-sam)).
+ROM image instead (see [Stern SAM](#stern-sam)). So are those of Stern SPIKE 1
+(see [Stern SPIKE 1](#stern-spike-1)).
 
 ### Why not PinMAME's own sound dump?
 
@@ -166,7 +167,7 @@ at a time; everything else goes to stderr, and each ROM's log to its `rom2altsou
 ```
 
 Every line but the last has the ROM's `rom` and every line a `stage`: `start` (its folder,
-`out`), `cold-boot` (the factory settings), `boot`, `sam` (Stern SAM's static decode),
+`out`), `cold-boot` (the factory settings), `boot`, `sam` (Stern SAM's static decode), `spike1` (Stern SPIKE 1's),
 `record` (the command being recorded: `done` of `total` in its `pass`, which is `main`,
 then possibly `retry`, `volume-check`, `factory-offset`, `chips`, `duck-check`, `last`, each
 counted from 1), `pack`, and `done`, the ROM's last line: `status` is `ok`, `failed` (with
@@ -444,6 +445,7 @@ What rom2altsound gets out of each sound board family:
 | Data East (BSMT) ⁹ | ✅ | ⚠️ ³ | ✅ ⁴ ⁶ | ❌ | ❌ | ❌ |
 | Sega / Stern Whitestar (BSMT) ⁹ | ✅ | ⚠️ ³ | ✅ | ❌ | ❌ | ❌ |
 | Stern SAM | ✅ ⁷ | ✅ ⁷ | ✅ ⁷ | ❌ | ❌ | ❌ |
+| [Stern SPIKE 1](#stern-spike-1) | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ |
 | Bally Cheap Squeak / Turbo Cheap Squeak | ✅ ¹⁰ | ⚠️ ⁵ ¹⁰ | ✅ ⁴ | ❌ | ❌ | ❌ |
 | Bally Sounds Plus -51 (1979-1983) ¹² | ✅ ¹³ | ⚠️ ¹³ | ✅ ⁴ | ❌ | ❌ | ❌ |
 | Bally Sounds Plus -56, with speech (1980-1981) ¹² | ✅ ¹³ | ⚠️ ¹³ | ✅ ⁴ | ❌ | ❌ | ❌ |
@@ -614,6 +616,7 @@ board family, whatever the table:
 | WPCS | `79 0C F3`, level 12/31 (Twilight Zone, The Addams Family) | unchanged: it was already the reference |
 | Whitestar | `FE 2C FD`, level 3/31 (Apollo 13, Monopoly) | 25 to 33 dB below the old reference (Monopoly -24.6 dB, Apollo 13 -32.6 dB) |
 | Stern SAM | DAC attenuation `E8` (AC/DC), played by PinMAME at 81 % | 1.8 dB below full scale (see [Stern SAM](#stern-sam)) |
+| Stern SPIKE 1 | potentiometer 14/128 (Ghostbusters) | 19.2 dB below full scale (see [Stern SPIKE 1](#stern-spike-1)) |
 | System 11, Data East, Bally | no volume stage: full scale, the only level | unchanged |
 
 **How**: the sounds are recorded at the reference volume (below), the loudest that does
@@ -701,6 +704,41 @@ acd_168h/
   are sound effects.
 - Not read: the scripts' own volume ramps and how the game mixes sounds together (no
   ducking, no stops).
+
+### Stern SPIKE 1
+
+Stern SPIKE machines of 2014 to 2018 mix their sounds in the game program, as SAM does, and
+rom2altsound reads them without emulation: give it the set's `game` and `image.bin`, in the
+PinMAME zip or in a folder named after the set (the node boards' files are not needed).
+Checked on **Ghostbusters Pro 1.17.0 only** (24 s; 1605 streams, 2 hours of sound). The other
+titles are read by the same rules, and their `manifest.json` lists what nobody has compared
+with the game (`spike1.unverified`): please report how they sound.
+
+```
+gbust_117/
+├── s019C-gbust_117.wav         one file per distinct sound, named after its script id, mono or
+│                               stereo at its own rate (44.1 kHz, a few at 22.05 kHz)
+├── s062E-gbust_117.wav         a song: intro + one cycle, with its loop points (smpl)
+├── s062E-gbust_117-loop.wav    ...the cycle alone, s062E-gbust_117-extended.wav the intro + 5 min
+├── altsound.csv, g-sound.csv   keyed by the game's sound calls, with the game's own names
+├── altsound.ini                (tune_main_play, fx_coin_full_credit...)
+└── manifest.json               scripts, calls, streams, lengths, loudness, what is unverified
+```
+
+- **Disk**: sound takes a lot of room there. The Ghostbusters pack is 2.6 GB, 1.3 GB with
+  `--intro-loop-secs 0`. Prefer a folder or a zip that stores its files: an `image.bin`
+  compressed in its zip is inflated to a temporary file first (up to 1.9 GB more).
+- **Volume**: the files are at the level the game's scripts give them (1/3 dB steps) and at
+  the factory position of the volume potentiometer, read in the program: 14 of 128 on
+  Ghostbusters, -19.2 dB, as PinMAME plays it. `--volume reference` leaves the potentiometer
+  at full scale. The game's tone control is the owner's setting and is not applied: at its
+  default it takes 2 to 4 dB off all but the bass.
+- **AltSound**: one row per variant a call picks from. **VPinball cannot play the pack today**:
+  as for SAM, PinMAME would have to report the game's sound calls, and none does for SPIKE 1.
+  The files are there to edit and measure.
+- **Not verified on any game**: ADPCM streams, programs without symbols, several spoken
+  languages. Not read: Transformers The Pin and Avengers The Pin (plain WAV files in the set)
+  and encrypted sounds; rom2altsound says so and stops.
 
 ### The BSMT2000 program
 
@@ -801,6 +839,7 @@ it); the window program offers it as a tick box when it sees both zips. Details:
 - **Stern SAM** packs play in VPinball with the PinMAME change 0014 (not upstream), checked on
   ten real tables (see [Stern SAM](#stern-sam)). A ROM in which no sample directory is found
   stops with an error.
+- **Stern SPIKE 1** packs do not play in VPinball yet (see [Stern SPIKE 1](#stern-spike-1)).
 
 How it all works, measured ROM by ROM: [docs/how-it-works.md](docs/how-it-works.md).
 
@@ -852,7 +891,8 @@ Donnez-lui une ROM (`afm_113b.zip`), et il :
    `altsound.csv`, `g-sound.csv`, `altsound.ini`, et `manifest.json` avec toutes les mesures.
 
 Les Stern SAM n'ont pas de carte son à piloter : leurs sons sont lus directement dans
-l'image de la ROM (voir [Stern SAM](#stern-sam-1)).
+l'image de la ROM (voir [Stern SAM](#stern-sam-1)). Ceux des Stern SPIKE 1 aussi (voir
+[Stern SPIKE 1](#stern-spike-1-1)).
 
 ### Pourquoi pas l'enregistrement de PinMAME ?
 
@@ -992,7 +1032,7 @@ d'erreur, et le détail de chaque ROM dans son `rom2altsound.log` (aussi avec `-
 
 Chaque ligne sauf la dernière porte la ROM (`rom`), et toutes une étape (`stage`) :
 `start` (son dossier, `out`), `cold-boot` (les réglages d'usine), `boot`, `sam` (le
-décodage statique de Stern SAM), `record` (la commande en cours d'enregistrement : la
+décodage statique de Stern SAM), `spike1` (celui de Stern SPIKE 1), `record` (la commande en cours d'enregistrement : la
 `done`-ième sur `total` de sa passe, `pass`, qui vaut `main`, puis éventuellement `retry`,
 `volume-check`, `factory-offset`, `chips`, `duck-check`, `last`, chacune comptée à partir
 de 1), `pack`, et `done`, la dernière ligne de la ROM : `status` vaut `ok`, `failed` (avec
@@ -1287,6 +1327,7 @@ Ce que rom2altsound sait tirer de chaque famille de carte son :
 | Data East (BSMT) ⁹ | ✅ | ⚠️ ³ | ✅ ⁴ ⁶ | ❌ | ❌ | ❌ |
 | Sega / Stern Whitestar (BSMT) ⁹ | ✅ | ⚠️ ³ | ✅ | ❌ | ❌ | ❌ |
 | Stern SAM | ✅ ⁷ | ✅ ⁷ | ✅ ⁷ | ❌ | ❌ | ❌ |
+| [Stern SPIKE 1](#stern-spike-1-1) | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ |
 | Bally Cheap Squeak / Turbo Cheap Squeak | ✅ ¹⁰ | ⚠️ ⁵ ¹⁰ | ✅ ⁴ | ❌ | ❌ | ❌ |
 | Bally Sounds Plus -51 (1979-1983) ¹² | ✅ ¹³ | ⚠️ ¹³ | ✅ ⁴ | ❌ | ❌ | ❌ |
 | Bally Sounds Plus -56, avec voix (1980-1981) ¹² | ✅ ¹³ | ⚠️ ¹³ | ✅ ⁴ | ❌ | ❌ | ❌ |
@@ -1474,6 +1515,7 @@ joue en sortie d'usine, pour toutes les familles de cartes, quelle que soit la t
 | WPCS | `79 0C F3`, niveau 12/31 (Twilight Zone, The Addams Family) | inchangés : c'était déjà la référence |
 | Whitestar | `FE 2C FD`, niveau 3/31 (Apollo 13, Monopoly) | 25 à 33 dB sous l'ancienne référence (Monopoly -24,6 dB, Apollo 13 -32,6 dB) |
 | Stern SAM | atténuation du convertisseur `E8` (AC/DC), jouée par PinMAME à 81 % | 1,8 dB sous la pleine échelle (voir [Stern SAM](#stern-sam-1)) |
+| Stern SPIKE 1 | potentiomètre 14/128 (Ghostbusters) | 19,2 dB sous la pleine échelle (voir [Stern SPIKE 1](#stern-spike-1-1)) |
 | System 11, Data East, Bally | aucun étage de volume : pleine échelle, le seul niveau | inchangés |
 
 **Comment** : les sons sont enregistrés au volume de référence (plus bas), le plus fort
@@ -1566,6 +1608,41 @@ acd_168h/
   `g-sound.csv`) ; les autres sont des effets sonores.
 - Non lus : les variations de volume propres aux scripts, et la façon dont le jeu mélange
   les sons entre eux (pas de ducking, pas d'arrêts).
+
+### Stern SPIKE 1
+
+Les Stern SPIKE de 2014 à 2018 mélangent leurs sons dans le programme du jeu, comme les SAM, et
+rom2altsound les lit sans émulation : donnez-lui les fichiers `game` et `image.bin` du jeu de
+ROM, dans le zip de PinMAME ou dans un dossier à son nom (les fichiers des cartes de nœud ne
+servent pas). Vérifié sur **Ghostbusters Pro 1.17.0 seulement** (24 s ; 1605 flux, 2 heures de
+son). Les autres titres sont lus par les mêmes règles, et leur `manifest.json` liste ce que
+personne n'a comparé au jeu (`spike1.unverified`) : dites-nous comment ils sonnent.
+
+```
+gbust_117/
+├── s019C-gbust_117.wav         un fichier par son distinct, nommé d'après son numéro de script, mono
+│                               ou stéréo à sa propre fréquence (44,1 kHz, quelques-uns à 22,05 kHz)
+├── s062E-gbust_117.wav         un morceau : intro + un cycle, avec ses points de boucle (smpl)
+├── s062E-gbust_117-loop.wav    ...le cycle seul, s062E-gbust_117-extended.wav l'intro + 5 min
+├── altsound.csv, g-sound.csv   indexés par les appels de son du jeu, avec ses propres noms
+├── altsound.ini                (tune_main_play, fx_coin_full_credit...)
+└── manifest.json               scripts, appels, flux, durées, sonie, ce qui n'est pas vérifié
+```
+
+- **Disque** : le son y prend beaucoup de place. Le pack de Ghostbusters fait 2,6 Go, 1,3 Go
+  avec `--intro-loop-secs 0`. Préférez un dossier ou un zip sans compression : un `image.bin`
+  compressé est d'abord décompressé dans un fichier temporaire (jusqu'à 1,9 Go de plus).
+- **Volume** : les fichiers sont au niveau que leur donnent les scripts du jeu (pas de 1/3 dB)
+  et à la position d'usine du potentiomètre de volume, lue dans le programme : 14 sur 128 sur
+  Ghostbusters, -19,2 dB, comme PinMAME le joue. `--volume reference` laisse le potentiomètre
+  à pleine échelle. La tonalité est un réglage du propriétaire et n'est pas appliquée : à sa
+  valeur par défaut elle retire 2 à 4 dB à tout sauf aux graves.
+- **AltSound** : une ligne par variante qu'un appel peut choisir. **VPinball ne sait pas jouer
+  le pack aujourd'hui** : comme pour les SAM, PinMAME devrait signaler les appels de son du
+  jeu, et aucun ne le fait pour SPIKE 1. Les fichiers servent à éditer et à mesurer.
+- **Vérifié sur aucun jeu** : les flux ADPCM, les programmes sans symboles, plusieurs langues
+  parlées. Non lus : Transformers The Pin et Avengers The Pin (de simples fichiers WAV dans le
+  jeu de ROM) et les sons chiffrés ; rom2altsound le dit et s'arrête.
 
 ### Le programme du BSMT2000
 
@@ -1676,6 +1753,8 @@ quand il voit les deux zips. Détails :
 - Les packs **Stern SAM** se jouent dans VPinball avec le changement 0014 de PinMAME (pas en amont), vérifié sur
   dix vraies tables (voir [Stern SAM](#stern-sam-1)). Une ROM où aucun répertoire d'échantillons n'est trouvé s'arrête sur
   une erreur.
+- Les packs **Stern SPIKE 1** ne se jouent pas encore dans VPinball (voir
+  [Stern SPIKE 1](#stern-spike-1-1)).
 
 Le fonctionnement détaillé, mesuré ROM par ROM (en anglais) :
 [docs/how-it-works.md](docs/how-it-works.md).

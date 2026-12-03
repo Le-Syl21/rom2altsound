@@ -125,4 +125,5 @@ and which rom2altsound reads from the ROM image ([Stern SAM](stern-sam.md#sndbrd
 and the 257 others, which have nothing rom2altsound could send a command to
 ([no sound board](no-sound-board.md#sndbrd_none_other)). In `families.json` they are
 `SNDBRD_NONE (Stern SAM)` and `SNDBRD_NONE (other)`; a set's driver source tells them
-apart.
+apart. The 77 [Stern SPIKE 1](stern-spike1.md#sndbrd_none_spike1) sets (driver
+`src/wpc/spike1.c`) are read from their files too; the next survey counts them on their own.

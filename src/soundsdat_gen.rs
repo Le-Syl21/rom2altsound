@@ -314,6 +314,9 @@ fn measured(m: &Value) -> Result<Measured, &'static str> {
     if !m["sam"].is_null() || families.iter().any(|f| f.starts_with("SAM")) {
         return Err("Stern SAM: no sound command");
     }
+    if !m["spike1"].is_null() {
+        return Err("Stern SPIKE 1: no sound command");
+    }
     let two_boards = families.len() == 2;
     let h = Hints::of(m);
     let mut out = Vec::new();

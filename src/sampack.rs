@@ -50,15 +50,15 @@ pub fn pinmame_db(v: u8) -> Option<f64> {
     (pct > 0).then(|| 20.0 * (pct as f64 / 100.0).log10())
 }
 
-fn round1(x: f64) -> f64 {
+pub(crate) fn round1(x: f64) -> f64 {
     (x * 10.0).round() / 10.0
 }
 
-fn round2(x: f64) -> f64 {
+pub(crate) fn round2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
 
-fn round3(x: f64) -> f64 {
+pub(crate) fn round3(x: f64) -> f64 {
     (x * 1000.0).round() / 1000.0
 }
 
@@ -308,24 +308,25 @@ fn stage_rom(job: &Job, vpm: &Path) -> Result<Option<String>, String> {
 // ------------------------------------------------------------------------- files
 
 /// A written file's levels.
-struct Measured {
-    duration: f64,
-    lufs: Option<f64>,
-    true_peak_dbtp: Option<f64>,
-    level_lufs: Option<f64>,
-    peak_dbfs: Option<f64>,
-    rms_dbfs: Option<f64>,
-    clipped_samples: usize,
-    dc_offset: i32,
-    loud: loudness::FileLoudness,
+pub(crate) struct Measured {
+    pub duration: f64,
+    pub lufs: Option<f64>,
+    pub true_peak_dbtp: Option<f64>,
+    pub level_lufs: Option<f64>,
+    pub peak_dbfs: Option<f64>,
+    pub rms_dbfs: Option<f64>,
+    pub clipped_samples: usize,
+    pub dc_offset: i32,
+    pub loud: loudness::FileLoudness,
 }
 
-fn measure(pcm: &[i16], rate: u32) -> Measured {
-    let blocked = crate::extract::dc_block(pcm, 1, &[0], rate);
+/// Measures a file's samples (interleaved, `ch` channels).
+pub(crate) fn measure(pcm: &[i16], ch: usize, rate: u32) -> Measured {
+    let blocked = crate::extract::dc_block(pcm, ch, &vec![0; ch], rate);
     let (peak, rms) = crate::extract::levels(&blocked);
-    let loud = loudness::measure_fast(&blocked, 1, rate);
+    let loud = loudness::measure_fast(&blocked, ch, rate);
     Measured {
-        duration: round3(pcm.len() as f64 / rate as f64),
+        duration: round3((pcm.len() / ch.max(1)) as f64 / rate as f64),
         lufs: loud.lufs,
         true_peak_dbtp: loud.true_peak_dbtp,
         level_lufs: loud.level_lufs,
@@ -346,25 +347,26 @@ fn measure(pcm: &[i16], rate: u32) -> Measured {
 
 /// A music file's loop.
 #[derive(Clone, Serialize)]
-struct SamLoop {
+pub(crate) struct SamLoop {
     /// The file holds the intro then one cycle of the loop (sample frames), as the
     /// `smpl` chunk says.
-    intro_samples: usize,
-    period_samples: usize,
-    repeats_from_samples: usize,
-    period_secs: f64,
-    cycles: u32,
-    /// "sam-script": the loop of the music script (`07` mark, `03` jump back), exact.
-    method: &'static str,
-    confidence: f64,
+    pub intro_samples: usize,
+    pub period_samples: usize,
+    pub repeats_from_samples: usize,
+    pub period_secs: f64,
+    pub cycles: u32,
+    /// "sam-script": the loop of the music script (`07` mark, `03` jump back), exact;
+    /// "spike1-script": the endless loop of a SPIKE 1 script.
+    pub method: &'static str,
+    pub confidence: f64,
     /// The cycle alone (written when there is an intro).
-    loop_file: Option<String>,
+    pub loop_file: Option<String>,
     /// The intro then whole cycles, `--intro-loop-secs` long (written when there is an
     /// intro and `--intro-loop-secs` is not 0).
     #[serde(skip_serializing_if = "Option::is_none")]
-    extended_file: Option<String>,
+    pub extended_file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    extended_cycles: Option<usize>,
+    pub extended_cycles: Option<usize>,
 }
 
 /// What one written item became.
@@ -375,7 +377,7 @@ struct Written {
     loop_info: Option<SamLoop>,
 }
 
-fn sound_file(rom: &str, sample: u16, lang: u8) -> String {
+pub(crate) fn sound_file(rom: &str, sample: u16, lang: u8) -> String {
     if lang == 0 {
         format!("s{sample:04X}-{rom}.wav")
     } else {
@@ -385,7 +387,7 @@ fn sound_file(rom: &str, sample: u16, lang: u8) -> String {
 
 /// The samples at `gain` (the factory attenuation as a linear factor; 1 = full scale),
 /// rounded to the nearest 16-bit value.
-fn scaled(pcm: Vec<i16>, gain: f64) -> Vec<i16> {
+pub(crate) fn scaled(pcm: Vec<i16>, gain: f64) -> Vec<i16> {
     if gain == 1.0 {
         return pcm;
     }
@@ -472,7 +474,7 @@ fn write_music(
     Ok(Written {
         file: file.to_owned(),
         rate: BASE_RATE,
-        m: measure(&pcm, BASE_RATE),
+        m: measure(&pcm, 1, BASE_RATE),
         loop_info,
     })
 }
@@ -513,7 +515,7 @@ fn write_all(
                             write(out, file, &pcm, st.rate()).map(|()| Written {
                                 file: file.clone(),
                                 rate: st.rate(),
-                                m: measure(&pcm, st.rate()),
+                                m: measure(&pcm, 1, st.rate()),
                                 loop_info: None,
                             })
                         }

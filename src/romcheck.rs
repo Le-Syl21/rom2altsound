@@ -480,6 +480,14 @@ fn compare(d: &Driver, members: &[Member]) -> SetMatch {
 }
 
 impl SetMatch {
+    /// A file of the set (by PinMAME's name) is there with its right CRC.
+    pub fn has_good(&self, d: &Driver, name: &str) -> bool {
+        self.files
+            .iter()
+            .any(|(r, m)| m.is_some() && d.roms.get(*r).is_some_and(|r| r.name == name))
+            && !self.wrong.iter().any(|w| w.file == name)
+    }
+
     /// The members this set uses (good and wrong-CRC files).
     fn used(&self) -> HashSet<usize> {
         self.files.iter().filter_map(|(_, m)| *m).collect()
@@ -905,12 +913,13 @@ fn folder_members(dir: &Path) -> Result<Vec<Member>, String> {
             if p.is_dir() {
                 stack.push(p);
             } else if p.is_file() {
-                let data = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+                // In pieces: a SPIKE 1 image is over 1 GB.
+                let (size, crc) = file_crc(&p).map_err(|e| format!("{}: {e}", p.display()))?;
                 let rel = p.strip_prefix(dir).unwrap_or(&p);
                 out.push(Member {
                     path: rel.to_string_lossy().replace('\\', "/"),
-                    size: data.len() as u64,
-                    crc: zipread::crc32(&data),
+                    size,
+                    crc,
                     origin: Some(Origin::File(p.clone())),
                 });
             }
@@ -919,12 +928,54 @@ fn folder_members(dir: &Path) -> Result<Vec<Member>, String> {
     Ok(out)
 }
 
+/// A file's size and CRC32, read in pieces.
+fn file_crc(p: &Path) -> std::io::Result<(u64, u32)> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(p)?;
+    let mut buf = vec![0u8; 1 << 20];
+    let (mut size, mut crc) = (0, zipread::Crc32::default());
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            return Ok((size, crc.value()));
+        }
+        size += n as u64;
+        crc.update(&buf[..n]);
+    }
+}
+
 pub fn member_bytes(m: &Member) -> Result<Vec<u8>, String> {
     match &m.origin {
         Some(Origin::Zip(p, e)) => zipread::read(p, e),
         Some(Origin::File(p)) => std::fs::read(p).map_err(|e| format!("{}: {e}", p.display())),
         None => Err(format!("{}: no data", m.path)),
     }
+}
+
+/// A member's SHA-1, read in pieces (a SPIKE 1 image is over 1 GB).
+fn member_sha1(m: &Member) -> Result<String, String> {
+    use std::io::Read;
+    let mut s = crate::sha1::Sha1::default();
+    match &m.origin {
+        Some(Origin::Zip(p, e)) => zipread::stream(p, e, &mut |d| {
+            s.update(d);
+            Ok(())
+        })?,
+        Some(Origin::File(p)) => {
+            let err = |e: std::io::Error| format!("{}: {e}", p.display());
+            let mut f = std::fs::File::open(p).map_err(err)?;
+            let mut buf = vec![0u8; 1 << 20];
+            loop {
+                let n = f.read(&mut buf).map_err(err)?;
+                if n == 0 {
+                    break;
+                }
+                s.update(&buf[..n]);
+            }
+        }
+        None => return Err(format!("{}: no data", m.path)),
+    }
+    Ok(crate::sha1::to_hex(&s.finish()))
 }
 
 /// `--deep`: decompresses the files of the sets found and checks their SHA-1 (and, through
@@ -940,13 +991,10 @@ fn deep_check(ix: &Index, unit: &mut Unit) {
             if r.crc != Some(mem.crc) || r.size != mem.size {
                 continue; // already a wrong file
             }
-            let detail = match member_bytes(mem) {
+            let detail = match member_sha1(mem) {
                 Err(e) => Some(format!("unreadable: {e}")),
-                Ok(data) => match &r.sha1 {
-                    Some(want) if crate::sha1::hex(&data) != *want => Some(format!(
-                        "CRC matches but SHA-1 is {}",
-                        crate::sha1::hex(&data)
-                    )),
+                Ok(got) => match &r.sha1 {
+                    Some(want) if got != *want => Some(format!("CRC matches but SHA-1 is {got}")),
                     _ => None,
                 },
             };

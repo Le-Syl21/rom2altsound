@@ -21,7 +21,7 @@ use serde::Serialize;
 use crate::drivers::{self, Driver, RomFile};
 use crate::romcheck::{self, BoardInfo, Index, Member, SetStatus, Unit};
 use crate::soundsdat::SoundsDat;
-use crate::{dcsrom, sam, sha1};
+use crate::{dcsrom, sam, sha1, spike1};
 
 /// The board survey, read for the support level of each family.
 pub(crate) const BOARD_SUPPORT: &str = include_str!("../docs/board-support.md");
@@ -229,13 +229,40 @@ pub fn parse_support(md: &str) -> HashMap<String, SupportRow> {
     out
 }
 
+/// The label of the Stern SPIKE 1 sets.
+pub const SPIKE1_LABEL: &str = "NONE (Stern SPIKE 1)";
+
+/// A machine without a sound board whose sounds are read from its files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoBoard {
+    Sam,
+    Spike1,
+    Other,
+}
+
+/// The kind of a set, as far as having no sound board goes: by its driver file, or by the
+/// lists of the two families' sets.
+pub fn no_board(set: &str, source: Option<&str>) -> NoBoard {
+    let from = |file: &str| source.is_some_and(|s| s.ends_with(file));
+    if sam::sam_set(set).is_some() || from("sam.c") {
+        NoBoard::Sam
+    } else if spike1::spike1_set(set).is_some() || from("spike1.c") {
+        NoBoard::Spike1
+    } else {
+        NoBoard::Other
+    }
+}
+
 /// The survey's label of a family: the SNDBRD_* names without the prefix ("DCS95",
-/// "S11XS+S11CS"); "NONE (Stern SAM)" or "NONE (other)" for no board.
-pub fn family_label(board: Option<&str>, sam: bool) -> String {
+/// "S11XS+S11CS"); "NONE (Stern SAM)", "NONE (Stern SPIKE 1)" or "NONE (other)" for no board.
+pub fn family_label(board: Option<&str>, none: NoBoard) -> String {
     match board {
         None => "unknown".into(),
-        Some("SNDBRD_NONE") if sam => "NONE (Stern SAM)".into(),
-        Some("SNDBRD_NONE") => "NONE (other)".into(),
+        Some("SNDBRD_NONE") => match none {
+            NoBoard::Sam => "NONE (Stern SAM)".into(),
+            NoBoard::Spike1 => SPIKE1_LABEL.into(),
+            NoBoard::Other => "NONE (other)".into(),
+        },
         Some(b) => b
             .split('+')
             .map(|p| p.strip_prefix("SNDBRD_").unwrap_or(p))
@@ -444,7 +471,7 @@ fn clipping_of(m: &serde_json::Value) -> Option<Clipping> {
     })
 }
 
-/// The levels of a static decode (Stern SAM).
+/// The levels of a static decode (Stern SAM, Stern SPIKE 1).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StaticFigures {
     pub lufs: Option<f64>,
@@ -477,13 +504,15 @@ pub struct RomRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Sounds {
     /// "dcs-tracks" (DCS and Pinball 2000: populated slots of the track catalog) or
-    /// "sam-calls" (Stern SAM: records of the sound call table).
+    /// "sam-calls", "spike1-calls" (Stern SAM, Stern SPIKE 1: records of the sound call
+    /// table).
     pub kind: &'static str,
     pub count: usize,
     /// DCS: the catalog's track slots, populated or not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slots: Option<usize>,
-    /// Stern SAM: the sample ids of the directory, and the music scripts.
+    /// Stern SAM: the sample ids of the directory, and the music scripts. Stern SPIKE 1: the
+    /// scripts, and those that loop or play several streams.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub samples: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -617,10 +646,15 @@ pub fn entries(drivers: &[Driver], inp: &Inputs) -> Vec<Entry> {
                 .map(|(f, _)| (*f).to_owned())
                 .unwrap_or_else(|| "unknown".into());
             // PinMAME's SAM driver (its boot flash sets included), or a set with a SAM image.
-            let is_sam = ds
+            let none = if ds
                 .iter()
-                .any(|d| d.source.ends_with("sam.c") || (inp.sam)(&d.name).is_some());
-            let label = family_label((family != "unknown").then_some(&family), is_sam);
+                .any(|d| d.source.ends_with("sam.c") || (inp.sam)(&d.name).is_some())
+            {
+                NoBoard::Sam
+            } else {
+                no_board(&ds[0].name, Some(&ds[0].source))
+            };
+            let label = family_label((family != "unknown").then_some(&family), none);
             let support = inp
                 .support
                 .get(&label)
@@ -641,6 +675,19 @@ pub fn entries(drivers: &[Driver], inp: &Inputs) -> Vec<Entry> {
                     .filter(|r| {
                         r.name.eq_ignore_ascii_case(file)
                             || (r.crc == Some(crc) && r.size == len as u64)
+                    })
+                    .map(|r| rom_row(r, inp.files))
+                    .collect()
+            } else if let Some(s) =
+                spike1::spike1_set(&ds[0].name).filter(|_| none == NoBoard::Spike1)
+            {
+                // The two files the sounds are read from.
+                ds[0]
+                    .roms
+                    .iter()
+                    .filter(|r| {
+                        r.crc.is_some()
+                            && (r.crc == Some(s.program_crc) || r.crc == s.image.map(|i| i.0))
                     })
                     .map(|r| rom_row(r, inp.files))
                     .collect()
@@ -743,6 +790,26 @@ pub fn count_sounds(e: &Entry, fetch: &dyn Fn(u32, u64) -> Option<Vec<u8>>) -> O
     }
 }
 
+/// The call table of a Stern SPIKE 1 entry: read in place, its image is over 1 GB.
+fn count_spike1(e: &Entry, by_hash: &HashMap<(u32, u64), &Member>) -> Option<Sounds> {
+    let file = |r: &RomRow| {
+        let crc = u32::from_str_radix(&r.crc, 16).ok()?;
+        by_hash.get(&(crc, r.size)).copied()
+    };
+    let (image, program): (Vec<&RomRow>, Vec<&RomRow>) =
+        e.roms.iter().partition(|r| r.name == "image.bin");
+    let cat = crate::spike1pack::tables(file(program.first()?)?, file(image.first()?)?)?;
+    Some(Sounds {
+        kind: "spike1-calls",
+        count: cat.calls.len(),
+        slots: None,
+        samples: Some(cat.scripts as usize),
+        music: Some(cat.sequences.len()),
+        streams: Some(cat.streams),
+        opcodes: None,
+    })
+}
+
 /// Reads the run folders given (`--manifests`): per set name, its manifest.json and
 /// factory-boot.json. A later folder's set replaces an earlier one's.
 pub fn read_runs(dirs: &[PathBuf]) -> (HashMap<String, RunData>, Vec<String>) {
@@ -799,6 +866,21 @@ pub fn read_runs(dirs: &[PathBuf]) -> (HashMap<String, RunData>, Vec<String>) {
 pub fn factory_volumes(v: &serde_json::Value) -> Option<Vec<FactoryVolume>> {
     // Stern SAM: the PCM1755 attenuation (manifest: factory_offset.factory_volume "E8 E8";
     // factory-boot.json: factory_volume.attenuation).
+    if is_spike1(v) {
+        // The potentiometer's wiper, read in the program.
+        let w = v["factory_volume"]["pot"]["wiper"].as_u64();
+        return Some(
+            w.map(|w| FactoryVolume {
+                board: 0,
+                family: "SPIKE1".into(),
+                bytes: format!("{w:02X}"),
+                level: Some(w),
+                level_max: Some(u64::from(spike1::POT_FULL)),
+            })
+            .into_iter()
+            .collect(),
+        );
+    }
     if let Some(s) = v["factory_offset"]["factory_volume"].as_str() {
         return Some(vec![sam_volume(&s.replace(' ', ""))]);
     }
@@ -834,6 +916,13 @@ pub fn factory_volumes(v: &serde_json::Value) -> Option<Vec<FactoryVolume>> {
     Some(last.into_values().collect())
 }
 
+/// A report of a Stern SPIKE 1 game.
+fn is_spike1(v: &serde_json::Value) -> bool {
+    v["boards"][0]
+        .as_str()
+        .is_some_and(|b| b.starts_with("SPIKE 1"))
+}
+
 fn sam_volume(bytes: &str) -> FactoryVolume {
     FactoryVolume {
         board: 0,
@@ -862,6 +951,9 @@ pub fn is_current(m: &serde_json::Value, current: &serde_json::Value) -> bool {
 pub fn loudness_of(set: &str, m: &serde_json::Value, current: &serde_json::Value) -> Loudness {
     let l = &m["loudness"];
     let sam = m["sam"].is_object();
+    let spike1 = m["spike1"].is_object();
+    // Decoded from the ROM's files, not recorded.
+    let decoded = sam || spike1;
     let from: Vec<String> = m["recorded_volume"]
         .as_array()
         .map(|a| {
@@ -882,10 +974,13 @@ pub fn loudness_of(set: &str, m: &serde_json::Value, current: &serde_json::Value
     if sam {
         caveat.push(SAM_CAVEAT.to_owned());
     }
+    if spike1 {
+        caveat.push(SPIKE1_CAVEAT.to_owned());
+    }
     if m["measurement"]["complete"] == false {
         caveat.push("a partial run (--only or --limit)".to_owned());
     }
-    if m["volume_mode"] != "factory" && !sam {
+    if m["volume_mode"] != "factory" && !decoded {
         caveat.push(format!(
             "not at the factory volume (volume_mode {})",
             m["volume_mode"]
@@ -909,7 +1004,7 @@ pub fn loudness_of(set: &str, m: &serde_json::Value, current: &serde_json::Value
         true_peak_dbtp: l["all"]["true_peak_dbtp"].as_f64(),
     };
     // A board with a master volume whose files could not be scaled to the factory volume.
-    let unscaled = !sam
+    let unscaled = !decoded
         && m["factory_gain"]["boards"].as_array().is_some_and(|b| {
             b.iter().any(|x| {
                 x["gain_db"].is_null()
@@ -937,7 +1032,7 @@ pub fn loudness_of(set: &str, m: &serde_json::Value, current: &serde_json::Value
     // A static decode's levels are not a game's, nor are files left at the reference
     // volume: kept apart, the main figures left null so that no consumer takes them for
     // one.
-    let (main, static_decode, at_reference_volume) = if sam {
+    let (main, static_decode, at_reference_volume) = if decoded {
         (None, Some(levels), None)
     } else if unscaled {
         (None, None, Some(levels))
@@ -957,7 +1052,7 @@ pub fn loudness_of(set: &str, m: &serde_json::Value, current: &serde_json::Value
         files: l["all"]["files"].as_u64(),
         factory_volume: factory_volumes(m).unwrap_or_default(),
         factory_volume_from: from,
-        source: if sam { "static" } else { "emulation" },
+        source: if decoded { "static" } else { "emulation" },
         caveat: (!caveat.is_empty()).then(|| caveat.join("; ")),
         clipping: clipping_of(m),
         measurement: m["measurement"].clone(),
@@ -967,6 +1062,9 @@ pub fn loudness_of(set: &str, m: &serde_json::Value, current: &serde_json::Value
 
 /// What the Stern SAM figures are.
 pub const SAM_CAVEAT: &str = "Stern SAM: not measured in a game. The sounds are decoded from the image at the factory DAC attenuation, every sound and song at its full bus level; the game's own bus levels (script volume ramps) and mix are not applied, so static_decode is not the level PinMAME plays in a game (acd_168h, measured in a started game in PinMAME: the music bed -13.1 LUFS against the pack's -11.3, a coin sound 6.6 dB below its file; docs/catalog.md)";
+
+/// What the Stern SPIKE 1 figures are.
+pub const SPIKE1_CAVEAT: &str = "Stern SPIKE 1: not measured in a game. The sounds are decoded from image.bin at their script's attenuation and the factory volume; the game's tone stage (2 to 4 dB less in the mid range), its ducking and its mix are not applied, so static_decode is not the level PinMAME plays in a game (docs/families/stern-spike1.md)";
 
 /// Gives the entries what the runs read say (`--manifests`): each set's factory volume,
 /// the measured set's loudness and coverage, and for a set whose factory volume differs
@@ -1404,7 +1502,7 @@ pub fn cli(args: Vec<String>) -> i32 {
         .filter(|&i| {
             matches!(
                 entries[i].label.as_str(),
-                "DCS" | "DCS95" | "DCSP2K" | "NONE (Stern SAM)"
+                "DCS" | "DCS95" | "DCSP2K" | "NONE (Stern SAM)" | SPIKE1_LABEL
             ) && entries[i].roms.iter().any(|r| r.found)
         })
         .collect();
@@ -1418,7 +1516,14 @@ pub fn cli(args: Vec<String>) -> i32 {
                     loop {
                         let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some(&i) = todo.get(k) else { break };
-                        out.push((i, count_sounds(&entries[i], &fetch)));
+                        out.push((
+                            i,
+                            if entries[i].label == SPIKE1_LABEL {
+                                count_spike1(&entries[i], &by_hash)
+                            } else {
+                                count_sounds(&entries[i], &fetch)
+                            },
+                        ));
                     }
                     out
                 })
@@ -1573,14 +1678,27 @@ mod tests {
 
     #[test]
     fn labels() {
-        assert_eq!(family_label(Some("SNDBRD_DCS95"), false), "DCS95");
+        assert_eq!(family_label(Some("SNDBRD_DCS95"), NoBoard::Other), "DCS95");
         assert_eq!(
-            family_label(Some("SNDBRD_S11XS+SNDBRD_S11CS"), false),
+            family_label(Some("SNDBRD_S11XS+SNDBRD_S11CS"), NoBoard::Other),
             "S11XS+S11CS"
         );
-        assert_eq!(family_label(Some("SNDBRD_NONE"), true), "NONE (Stern SAM)");
-        assert_eq!(family_label(Some("SNDBRD_NONE"), false), "NONE (other)");
-        assert_eq!(family_label(None, false), "unknown");
+        assert_eq!(
+            family_label(Some("SNDBRD_NONE"), NoBoard::Sam),
+            "NONE (Stern SAM)"
+        );
+        assert_eq!(no_board("gbust_117", None), NoBoard::Spike1);
+        assert_eq!(no_board("acd_168h", None), NoBoard::Sam);
+        assert_eq!(no_board("x", Some("wpc/spike1.c")), NoBoard::Spike1);
+        assert_eq!(
+            family_label(Some("SNDBRD_NONE"), NoBoard::Spike1),
+            SPIKE1_LABEL
+        );
+        assert_eq!(
+            family_label(Some("SNDBRD_NONE"), NoBoard::Other),
+            "NONE (other)"
+        );
+        assert_eq!(family_label(None, NoBoard::Other), "unknown");
     }
 
     #[test]

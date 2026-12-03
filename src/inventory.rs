@@ -44,6 +44,9 @@ pub struct SetInfo {
     /// How many of its files are good, of how many.
     pub good: usize,
     pub required: usize,
+    /// Stern SPIKE 1: the files its sounds are read from (the program and image.bin) are
+    /// good, whatever else of the set is missing.
+    pub sound_files: bool,
     /// Its missing files are in other zips of the folder under other names
     /// (`rom2altsound roms --fix-names` writes it complete).
     pub completable: bool,
@@ -72,11 +75,12 @@ pub struct Item {
 impl Item {
     /// An extraction can start: the zip holds a complete game set under its own name.
     pub fn extractable(&self) -> bool {
-        matches!(self.status, "ok" | "split")
-            && self
-                .set
-                .as_ref()
-                .is_some_and(|s| (s.complete || s.split) && s.set.eq_ignore_ascii_case(&self.name))
+        let named = |s: &&SetInfo| s.set.eq_ignore_ascii_case(&self.name);
+        let Some(s) = self.set.as_ref().filter(named) else {
+            return false;
+        };
+        (matches!(self.status, "ok" | "split") && (s.complete || s.split))
+            || (s.sound_files && matches!(self.status, "ok" | "split" | "incomplete"))
     }
 }
 
@@ -150,9 +154,8 @@ impl Checker {
 
     fn set_info(&self, s: &SetMatch) -> SetInfo {
         let driver = self.drivers.iter().find(|d| d.name == s.set);
-        let is_sam = crate::sam::sam_set(&s.set).is_some()
-            || driver.is_some_and(|d| d.source.ends_with("sam.c"));
-        let family = catalog::family_label(s.sound.board.board.as_deref(), is_sam);
+        let none = catalog::no_board(&s.set, driver.map(|d| d.source.as_str()));
+        let family = catalog::family_label(s.sound.board.board.as_deref(), none);
         let support = self
             .support
             .get(&family)
@@ -167,6 +170,11 @@ impl Checker {
             bad_dump: s.status == SetStatus::BadDump,
             good: s.good,
             required: s.required,
+            sound_files: crate::spike1::spike1_set(&s.set).is_some_and(|x| {
+                x.image.is_some()
+                    && driver
+                        .is_some_and(|d| s.has_good(d, x.program) && s.has_good(d, "image.bin"))
+            }),
             completable: !s.complete_with.is_empty(),
             vpx_not_played: self.vpx.get(&family).cloned(),
             family,
@@ -213,6 +221,8 @@ mod tests {
         let sam = &m["NONE (Stern SAM)"];
         assert!(sam.en.contains("SAM") && sam.fr.contains("SAM"));
         assert!(!sam.newer);
+        let spike1 = &m[catalog::SPIKE1_LABEL];
+        assert!(spike1.en.contains("SPIKE 1") && !spike1.newer);
         assert!(m["BYTCS"].newer && m["ZAC1370"].newer && m["TECNOPLAY"].newer);
         // Hankin's change is merged in PinMAME (de9c19f); System 3 still sends raw writes.
         assert!(!m["S3WCS"].newer && m["HANKIN"].newer);

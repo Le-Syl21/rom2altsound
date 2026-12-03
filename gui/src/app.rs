@@ -1161,7 +1161,7 @@ fn stage_words(t: &Texts, stage: &str) -> &'static str {
         "Chips" => t.stage_chips,
         "DuckCheck" => t.stage_duck,
         "pack" => t.stage_pack,
-        "sam" => t.stage_sam,
+        "sam" | "spike1" => t.stage_sam,
         _ => t.stage_starting,
     }
 }

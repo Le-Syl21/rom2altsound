@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **Stern SPIKE 1.** The sounds of the SPIKE machines of 2014-2018 are read from the set's
+  `game` and `image.bin` (zip or folder), without emulation: every stream at its own rate and
+  channels, the loops with their points, the game's own call names, the level of the game's
+  scripts and the factory volume of its potentiometer. Checked on Ghostbusters Pro 1.17.0:
+  sixteen of the pack's files against the game's DAC output in PinMAME, correlation above 0.9999
+  and within 0.06 dB on fifteen; the sixteenth (`s0133`) matches too but the game plays it
+  1.7 dB lower, not explained (a fader, probably). The other titles, ADPCM and
+  programs without symbols are read but flagged in `manifest.json` (`spike1.unverified`).
+  VPinball cannot play the pack until a PinMAME reports the calls.
+- A SPIKE 1 set that cannot be read says why, instead of "no sound board on this machine".
+- The ROM check reads large files in pieces; a SPIKE 1 image is over 1 GB.
+
 ## 0.8.0 (2026-12-02)
 
 - **PinMAME upstream master inside.** The bundled PinMAME follows upstream again: ten of our

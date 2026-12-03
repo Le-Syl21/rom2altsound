@@ -42,12 +42,31 @@ pub fn resolve(arg: &str, roms: Option<&Path>) -> Result<RomSpec, String> {
             .to_path_buf();
         return Ok(RomSpec { name, dir });
     }
+    // A folder holding a SPIKE 1 game, which is too large to zip for nothing.
+    let spike1 = |p: &Path, name: &str| {
+        let elg = crate::spike1::spike1_set(name).is_some_and(|s| s.image.is_none());
+        crate::spike1pack::is_game_folder(p)
+            || (elg && p.join("game").is_file() || p.join("gamer").is_file())
+    };
+    if let (Some(name), Some(dir)) = (p.file_name().and_then(|n| n.to_str()), p.parent())
+        && spike1(p, name)
+    {
+        return Ok(RomSpec {
+            name: name.to_owned(),
+            dir: if dir.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                dir
+            }
+            .to_path_buf(),
+        });
+    }
     let dirs: Vec<PathBuf> = match roms {
         Some(d) => vec![d.to_path_buf()],
         None => vec![PathBuf::from("."), PathBuf::from("roms")],
     };
     for d in &dirs {
-        if d.join(format!("{arg}.zip")).is_file() {
+        if d.join(format!("{arg}.zip")).is_file() || spike1(&d.join(arg), arg) {
             return Ok(RomSpec {
                 name: arg.to_owned(),
                 dir: d.clone(),

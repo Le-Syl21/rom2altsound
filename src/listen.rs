@@ -287,7 +287,12 @@ fn volume_line(m: &Value) -> Value {
         let r = reference
             .clone()
             .or_else(|| m["volume_init"].as_str().map(str::to_owned))
-            .or_else(|| sam.then(|| "full scale (DAC at FF)".to_owned()));
+            .or_else(|| sam.then(|| "full scale (DAC at FF)".to_owned()))
+            .or_else(|| {
+                m["spike1"]
+                    .is_object()
+                    .then(|| "full scale (volume at 128/128)".to_owned())
+            });
         match r {
             Some(r) => format!("the reference volume {r}"),
             None => "the boards' own level".into(),

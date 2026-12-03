@@ -53,7 +53,8 @@ headers always match the vendored sources and no zlib development package is nee
 `build.rs` also reads PinMAME's SAM driver (`src/wpc/sam.c`) for its `SAM1_ROM32MB` /
 `SAM1_ROM128MB` sets (set name, image file, CRC32, length) and writes them to
 `OUT_DIR/sam_sets.rs`: a SAM ROM is extracted statically, so it must be known as one
-before PinMAME runs.
+before PinMAME runs. The sets of `src/wpc/spike1.c` (program, `image.bin`, CRC32, length) go to
+`OUT_DIR/spike1_sets.rs` in the same way ([Stern SPIKE 1](families/stern-spike1.md)).
 
 `build.rs` compiles `shim/shim.c` with the exact defines and include paths CMake used for the
 library (CMake writes them out with `file(GENERATE)`, whatever the generator), so the shim
