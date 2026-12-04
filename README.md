@@ -710,9 +710,12 @@ acd_168h/
 Stern SPIKE machines of 2014 to 2018 mix their sounds in the game program, as SAM does, and
 rom2altsound reads them without emulation: give it the set's `game` and `image.bin`, in the
 PinMAME zip or in a folder named after the set (the node boards' files are not needed).
-Checked on **Ghostbusters Pro 1.17.0 only** (24 s; 1605 streams, 2 hours of sound). The other
-titles are read by the same rules, and their `manifest.json` lists what nobody has compared
-with the game (`spike1.unverified`): please report how they sound.
+Compared with the game on **Ghostbusters Pro 1.17.0** (24 s; 1605 streams, 2 hours of sound).
+Also read, by the same rules, on Game of Thrones Pro 1.37 (1925 sounds, 37 loops), KISS LE 1.41
+(855 sounds) and Whoa Nellie! Big Juicy Melons 1.55 (1526 sounds, at 24 kHz); their
+`manifest.json` lists what nobody has compared with the game (`spike1.unverified`): please
+report how they sound. **Not read**: the later releases, Primus, Pabst Blue Ribbon and Heavy
+Metal, whose sound data looks encrypted; rom2altsound says so and stops.
 
 ```
 gbust_117/
@@ -1614,9 +1617,12 @@ acd_168h/
 Les Stern SPIKE de 2014 à 2018 mélangent leurs sons dans le programme du jeu, comme les SAM, et
 rom2altsound les lit sans émulation : donnez-lui les fichiers `game` et `image.bin` du jeu de
 ROM, dans le zip de PinMAME ou dans un dossier à son nom (les fichiers des cartes de nœud ne
-servent pas). Vérifié sur **Ghostbusters Pro 1.17.0 seulement** (24 s ; 1605 flux, 2 heures de
-son). Les autres titres sont lus par les mêmes règles, et leur `manifest.json` liste ce que
-personne n'a comparé au jeu (`spike1.unverified`) : dites-nous comment ils sonnent.
+servent pas). Comparé au jeu sur **Ghostbusters Pro 1.17.0** (24 s ; 1605 flux, 2 heures de
+son). Lus aussi, par les mêmes règles, sur Game of Thrones Pro 1.37 (1925 sons, 37 boucles),
+KISS LE 1.41 (855 sons) et Whoa Nellie! Big Juicy Melons 1.55 (1526 sons, en 24 kHz) ; leur
+`manifest.json` liste ce que personne n'a comparé au jeu (`spike1.unverified`) : dites-nous
+comment ils sonnent. **Pas lus** : les titres plus récents, Primus, Pabst Blue Ribbon et Heavy
+Metal, dont les données de son semblent chiffrées ; rom2altsound le dit et s'arrête.
 
 ```
 gbust_117/

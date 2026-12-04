@@ -1185,11 +1185,16 @@ pub fn catalog(elf: &Elf, img: &Image) -> Result<Catalog, String> {
     let ops = read_ops.unwrap_or_else(|| GBUST_OPS.to_vec());
     let table = table_by_symbols(elf, img)
         .or_else(|| table_by_signature(img, &ops))
-        .ok_or(
+        .ok_or(if elf.sym("hook_sound_script_table_flash_offset").is_some() {
+            "no SPIKE 1 sound script table found: the program names its sound tables, but their \
+             values lead nowhere in image.bin, as on the later SPIKE 1 releases (Primus, Pabst \
+             Blue Ribbon, Heavy Metal), whose sound data looks encrypted; this title's sounds \
+             are not read"
+        } else {
             "no SPIKE 1 sound script table found (no symbol for it in the program, and nothing \
              in image.bin that looks like one): another sound layout, or encrypted data; this \
-             title's sounds cannot be read yet",
-        )?;
+             title's sounds cannot be read yet"
+        })?;
     let dac = table.dac.unwrap_or(44_100);
     let mut locations = Vec::with_capacity(table.scripts as usize * table.langs);
     for i in 0..u64::from(table.scripts) * table.langs as u64 {

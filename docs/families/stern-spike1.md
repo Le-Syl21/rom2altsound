@@ -8,9 +8,15 @@ PinMAME is not run at all.
 
 ## <a name="sndbrd_none_spike1"></a>SNDBRD_NONE (Stern SPIKE 1)
 
-- **Status**: checked on one game only, Ghostbusters Pro 1.17.0 (`gbust_117`). Every other
-  title is read by the same rules and its `manifest.json` says `spike1.verified: false`, with
-  the list of what was not checked (`spike1.unverified`).
+- **Status**: compared with the game on one title, Ghostbusters Pro 1.17.0 (`gbust_117`).
+  Read without error, not compared: Game of Thrones Pro 1.37 (`got_137`: 1925 files, 37 loops,
+  463 calls, 44.1 kHz, potentiometer 19/128), KISS LE 1.41 (`kiss15_141h`: 855 files, 22
+  loops, 528 calls, 44.1 kHz, 8/128), Whoa Nellie! Big Juicy Melons 1.55 (`wnbjm_155`: 1526
+  files, 21 loops, 211 calls, 24 kHz, 33/128); none of them has an ADPCM stream. Their
+  `manifest.json` says `spike1.verified: false`, with the list of what was not checked
+  (`spike1.unverified`). Not read: Primus 1.04, Pabst Blue Ribbon 1.02, Heavy Metal 1.02. Their
+  programs have the table symbols, but the values the symbols hold lead nowhere in
+  `image.bin`, and its header has changed: the sound data looks encrypted, and is left alone.
 - **Hardware**: one CPU (ARM, Linux). The game program mixes 8 tracks in software, goes
   through a tone stage (bass and treble, an operator setting) and an MCP4631 digital
   potentiometer (the volume).
@@ -42,8 +48,8 @@ PinMAME is not run at all.
   than the game. Nor are the faders (ducking) and the mix.
 - **Refused, with a message**: the two ELG titles (Transformers The Pin, Avengers The Pin: no
   `image.bin`, plain WAV files in the set, calls not read), a set without its program or
-  image, a program that is no ARM ELF, no script table, streams that look like noise
-  (encrypted).
+  image, a program that is no ARM ELF, no script table (the message names the encrypted
+  later titles when the program has the symbols), streams that look like noise (encrypted).
 - **Measured**: Ghostbusters, 1605 streams, 1584 files (1512 played alone, 72 sequences, 71 of
   them looping), 542 calls of which 533 have sound and 154 several variants; 24 s, about 1 GB
   of memory. Sixteen sounds and songs played by the game in PinMAME against the pack's files:
