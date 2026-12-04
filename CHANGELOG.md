@@ -13,8 +13,8 @@
   VPinball cannot play the pack until a PinMAME reports the calls.
 - **Read on three more SPIKE 1 titles**, not yet compared with the game: Game of Thrones Pro
   1.37 (1925 sounds, 18 s), KISS LE 1.41 (855 sounds) and Whoa Nellie! Big Juicy Melons 1.55
-  (1526 sounds at 24 kHz). Primus, Pabst Blue Ribbon and Heavy Metal are not read: their
-  sound data looks encrypted, and rom2altsound says so.
+  (1526 sounds at 24 kHz). Primus and Pabst Blue Ribbon are not read (their sound data looks
+  encrypted), nor Heavy Metal (no script table found); rom2altsound says so.
 - A SPIKE 1 set that cannot be read says why, instead of "no sound board on this machine".
 - The ROM check reads large files in pieces; a SPIKE 1 image is over 1 GB.
 

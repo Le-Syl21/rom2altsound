@@ -14,9 +14,10 @@ PinMAME is not run at all.
   loops, 528 calls, 44.1 kHz, 8/128), Whoa Nellie! Big Juicy Melons 1.55 (`wnbjm_155`: 1526
   files, 21 loops, 211 calls, 24 kHz, 33/128); none of them has an ADPCM stream. Their
   `manifest.json` says `spike1.verified: false`, with the list of what was not checked
-  (`spike1.unverified`). Not read: Primus 1.04, Pabst Blue Ribbon 1.02, Heavy Metal 1.02. Their
-  programs have the table symbols, but the values the symbols hold lead nowhere in
-  `image.bin`, and its header has changed: the sound data looks encrypted, and is left alone.
+  (`spike1.unverified`). Not read: Primus 1.04 and Pabst Blue Ribbon 1.02, whose programs have the
+  table symbols but the values they hold lead nowhere in `image.bin`, whose header has
+  changed: the sound data looks encrypted, and is left alone. Heavy Metal 1.02's program has
+  no symbols at all, and nothing in its `image.bin` looks like a script table.
 - **Hardware**: one CPU (ARM, Linux). The game program mixes 8 tracks in software, goes
   through a tone stage (bass and treble, an operator setting) and an MCP4631 digital
   potentiometer (the volume).

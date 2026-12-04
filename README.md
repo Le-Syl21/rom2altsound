@@ -714,8 +714,8 @@ Compared with the game on **Ghostbusters Pro 1.17.0** (24 s; 1605 streams, 2 hou
 Also read, by the same rules, on Game of Thrones Pro 1.37 (1925 sounds, 37 loops), KISS LE 1.41
 (855 sounds) and Whoa Nellie! Big Juicy Melons 1.55 (1526 sounds, at 24 kHz); their
 `manifest.json` lists what nobody has compared with the game (`spike1.unverified`): please
-report how they sound. **Not read**: the later releases, Primus, Pabst Blue Ribbon and Heavy
-Metal, whose sound data looks encrypted; rom2altsound says so and stops.
+report how they sound. **Not read**: the later releases, Primus and Pabst Blue Ribbon (their
+sound data looks encrypted) and Heavy Metal (no script table found); rom2altsound says so.
 
 ```
 gbust_117/
@@ -1621,8 +1621,9 @@ servent pas). Comparé au jeu sur **Ghostbusters Pro 1.17.0** (24 s ; 1605 flux,
 son). Lus aussi, par les mêmes règles, sur Game of Thrones Pro 1.37 (1925 sons, 37 boucles),
 KISS LE 1.41 (855 sons) et Whoa Nellie! Big Juicy Melons 1.55 (1526 sons, en 24 kHz) ; leur
 `manifest.json` liste ce que personne n'a comparé au jeu (`spike1.unverified`) : dites-nous
-comment ils sonnent. **Pas lus** : les titres plus récents, Primus, Pabst Blue Ribbon et Heavy
-Metal, dont les données de son semblent chiffrées ; rom2altsound le dit et s'arrête.
+comment ils sonnent. **Pas lus** : les titres plus récents, Primus et Pabst Blue Ribbon (leurs
+données de son semblent chiffrées) et Heavy Metal (aucune table de scripts trouvée) ;
+rom2altsound le dit.
 
 ```
 gbust_117/

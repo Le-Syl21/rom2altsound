@@ -1188,7 +1188,7 @@ pub fn catalog(elf: &Elf, img: &Image) -> Result<Catalog, String> {
         .ok_or(if elf.sym("hook_sound_script_table_flash_offset").is_some() {
             "no SPIKE 1 sound script table found: the program names its sound tables, but their \
              values lead nowhere in image.bin, as on the later SPIKE 1 releases (Primus, Pabst \
-             Blue Ribbon, Heavy Metal), whose sound data looks encrypted; this title's sounds \
+             Blue Ribbon), whose sound data looks encrypted; this title's sounds \
              are not read"
         } else {
             "no SPIKE 1 sound script table found (no symbol for it in the program, and nothing \
