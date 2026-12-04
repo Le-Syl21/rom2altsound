@@ -54,7 +54,7 @@ default-members = ["cli"]
 
 # One version for the library and the programs (a release tag names it).
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
