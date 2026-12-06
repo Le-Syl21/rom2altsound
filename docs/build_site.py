@@ -199,6 +199,8 @@ def render(lang):
         "@context": "https://schema.org", "@type": "Dataset", "name": u["h1"],
         "description": u["description"], "url": url(lang), "inLanguage": lang,
         "isAccessibleForFree": True,
+        "creator": {"@type": "Person", "name": "Le-Syl21", "url": "https://github.com/Le-Syl21"},
+        "license": "https://opensource.org/license/bsd-3-clause",
         "distribution": {"@type": "DataDownload", "encodingFormat": "application/json",
                          "contentUrl": SITE + "catalog.json"},
     }, ensure_ascii=False)
