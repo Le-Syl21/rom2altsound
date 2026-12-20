@@ -5308,8 +5308,8 @@ impl Extractor {
     fn finish_sound(&mut self, rec: Recording, a: Analysis, ended_by: &'static str) {
         let ch = self.channels.max(1);
         let rate = self.rate;
-        let file =
-            (!a.raw.is_empty() && !a.blip).then(|| format!("{}-{}.wav", rec.cmd.id, self.opts.rom));
+        let file = (!a.raw.is_empty() && !a.blip)
+            .then(|| format!("{}-{}.wav", file_stem(&rec.cmd.id), self.opts.rom));
         let rounded: Vec<i16>;
         let samples = if self.dc_blocked_files() {
             rounded = a
@@ -5428,7 +5428,7 @@ impl Extractor {
         let (ch, rate) = (self.channels.max(1), self.rate);
         let l = &found.l;
         let loop_file = (l.intro > 0).then(|| {
-            let f = format!("{}-{}-loop.wav", rec.cmd.id, self.opts.rom);
+            let f = format!("{}-{}-loop.wav", file_stem(&rec.cmd.id), self.opts.rom);
             let samples = &written[body.start * ch..body.end * ch];
             if let Err(e) = write_wav(&self.opts.out_dir.join(&f), samples, ch as u16, rate) {
                 eprintln!("  cannot write {f}: {e}");
@@ -5746,12 +5746,24 @@ fn dump_state(dir: &std::path::Path, rec: &Recording, p: &seqstate::Probe, ch: u
         out.extend_from_slice(&s.at[k].to_le_bytes());
         out.extend_from_slice(&row);
     }
-    let path = dir.join(format!("{}.seq", rec.cmd.id));
+    let path = dir.join(format!("{}.seq", file_stem(&rec.cmd.id)));
     if let Err(e) = std::fs::write(&path, out) {
         eprintln!("cannot write {}: {e}", path.display());
     }
-    let wav = dir.join(format!("{}.raw.wav", rec.cmd.id));
+    let wav = dir.join(format!("{}.raw.wav", file_stem(&rec.cmd.id)));
     let _ = write_wav(&wav, &rec.samples, ch.max(1) as u16, rate);
+}
+
+/// The file name stem of a command: its id, or for a scenario too long to be a file name
+/// (`--only` with many `+` parts) `scenario-` and an FNV-1a hash of the id.
+fn file_stem(id: &str) -> String {
+    if id.len() <= 100 {
+        return id.to_string();
+    }
+    let h = id.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("scenario-{h:016x}")
 }
 
 /// Diagnostic: hooks the range `R2A_TRACE` names (`<n>:<start>-<end>`, the n-th audio CPU,
