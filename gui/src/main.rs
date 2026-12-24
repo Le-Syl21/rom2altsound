@@ -8,6 +8,7 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod about;
 mod app;
 mod i18n;
 mod options;

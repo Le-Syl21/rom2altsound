@@ -12,6 +12,7 @@ use rom2altsound::batch::{self, Event, Outcome, Watch};
 use rom2altsound::inventory::{Checker, Item, SupportLevel};
 use rom2altsound::progress::Step;
 
+use crate::about::About;
 use crate::i18n::{Lang, Texts};
 use crate::options::{self, AdvOpt};
 use crate::platform;
@@ -113,6 +114,7 @@ pub struct App {
     log_filter: Option<String>,
     /// The machine's cores: the most ROMs at the same time offered.
     max_jobs: u32,
+    about: About,
 }
 
 impl App {
@@ -133,6 +135,7 @@ impl App {
             .map_or(4, |n| n.get() as u32)
             .max(1);
         Self {
+            about: About::new(ctx),
             lang: Lang::from_system(),
             tx,
             rx,
@@ -1052,7 +1055,13 @@ impl eframe::App for App {
                         self.run_bar(ui);
                         ui.add_space(4.0);
                         self.log_section(ui);
-                        ui.label(RichText::new(self.t().footer).small().weak());
+                        let t = self.t();
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(t.footer).small().weak());
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                self.about.link(ui, t);
+                            });
+                        });
                     });
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
@@ -1069,6 +1078,8 @@ impl eframe::App for App {
                             });
                     });
             });
+
+        self.about.show(&ctx, self.t(), self.running.is_some());
 
         if hovering {
             let rect = ctx.content_rect();

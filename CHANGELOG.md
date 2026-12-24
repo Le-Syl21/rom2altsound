@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The window offers the newer version.** When a release is out, the bottom of the window
+  says so; one click downloads it, checks it against GitHub's SHA-256, installs it and
+  restarts. The new About window has the project's page and its Discord channel.
+
 ## 0.9.0 (2026-12-04)
 
 - **Stern SPIKE 1.** The sounds of the SPIKE machines of 2014-2018 are read from the set's
