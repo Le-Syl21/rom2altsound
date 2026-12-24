@@ -158,7 +158,7 @@ for --intro-loop-secs, once; the other loops play their body, looped. The intro 
 one cycle file, with its loop points, is kept next to them.
 
 Project: https://github.com/Le-Syl21/rom2altsound
-Discord: https://discord.gg/T37DYHmt2j (channel #rom2altsound)";
+Discord: https://discord.gg/g9mDtx9yX5 (channel #rom2altsound)";
 
 #[derive(Parser)]
 #[command(version, about = ABOUT, long_about = LONG_ABOUT, after_help = AFTER_HELP)]
