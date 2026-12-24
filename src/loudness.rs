@@ -195,7 +195,7 @@ pub fn gated(blocks: &[f64]) -> Option<f64> {
             .iter()
             .filter(|&&e| e >= min)
             .fold((0.0, 0usize), |(s, n), &e| (s + e, n + 1));
-        (n > 0).then(|| sum / n as f64)
+        (n > 0).then_some(sum / n as f64)
     };
     let ungated = mean(abs)?;
     let rel = ungated * 10f64.powf(RELATIVE_GATE_LU / 10.0);
