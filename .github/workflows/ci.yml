@@ -488,8 +488,8 @@ jobs:
           - os: macos-26-intel
             label: macos-x86_64
             macos_min: '10.15'
-    # Our own Mac when the variable MAC_RUNNER names it, never for a pull request.
-    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name != 'pull_request' && vars.MAC_RUNNER || matrix.os }}
+    # Always GitHub's machines: a clean system, like a user's.
+    runs-on: ${{ matrix.os }}
     name: verify ${{ matrix.label }}
     defaults:
       run:
