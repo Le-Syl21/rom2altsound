@@ -769,7 +769,7 @@ jobs:
           with the sound commands of every game measured, for PinMAME's sound command mode.
 
           Usage, supported boards and limits: see the README.
-          Help and feedback: https://discord.gg/T37DYHmt2j (channel #rom2altsound)
+          Help and feedback: https://discord.gg/g9mDtx9yX5
           EOF
           prerelease=""
           case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac

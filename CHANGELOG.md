@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 (2026-12-25)
 
 - **The window offers the newer version.** When a release is out, the bottom of the window
   says so; one click downloads it, checks it against GitHub's SHA-256, installs it and
