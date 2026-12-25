@@ -5,6 +5,11 @@
 - **The window offers the newer version.** When a release is out, the bottom of the window
   says so; one click downloads it, checks it against GitHub's SHA-256, installs it and
   restarts. The new About window has the project's page and its Discord channel.
+- **Long `--only` scenarios.** A scenario built from many sends made a file name longer than the
+  file system allows. Its files now get a short, stable name; the manifest keeps the full id.
+- **Catalog: three SPIKE 1 games** with their files, calls and loudness: Game of Thrones Pro 1.37,
+  KISS LE 1.41 and Whoa Nellie! Big Juicy Melons 1.55. Heavy Metal has no symbol table, and the
+  error message says so.
 
 ## 0.9.0 (2026-12-04)
 
