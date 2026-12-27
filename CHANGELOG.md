@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.1 (2026-12-27)
 
 - **`arm64` on every system.** The Linux ARM archives said `aarch64` and the macOS ones
   `arm64`; all of them say `arm64` now ([#7](https://github.com/Le-Syl21/rom2altsound/issues/7)).
