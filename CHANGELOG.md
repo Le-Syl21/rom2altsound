@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The links of the window work.** A click on a link of the About window, or on the page of a
+  new release, did nothing. Text can also be copied from and pasted into the window's fields.
+
 ## 0.10.1 (2026-12-27)
 
 - **`arm64` on every system.** The Linux ARM archives said `aarch64` and the macOS ones

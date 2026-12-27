@@ -26,8 +26,10 @@ app-update = "0.1"
 # other egui apps of the project's author.
 eframe = { version = "0.38", default-features = false, features = [
     "accesskit",
+    "clipboard",
     "default_fonts",
     "glow",
+    "links",
     "wayland",
     "x11",
 ] }
