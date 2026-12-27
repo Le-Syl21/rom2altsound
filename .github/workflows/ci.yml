@@ -74,7 +74,7 @@ jobs:
             label: linux-x86_64
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-            label: linux-aarch64
+            label: linux-arm64
           # The oldest macOS each binary runs on: 11.0 Big Sur is the first macOS for
           # Apple Silicon, 10.15 Catalina the Intel floor.
           - os: macos-latest
@@ -477,7 +477,7 @@ jobs:
           - os: ubuntu-24.04
             label: linux-x86_64
           - os: ubuntu-24.04-arm
-            label: linux-aarch64
+            label: linux-arm64
           - os: windows-latest
             label: windows-x86_64
           - os: macos-latest
@@ -731,6 +731,16 @@ jobs:
           pattern: rom2altsound-*
           path: ${{ runner.temp }}/artifacts
 
+      # Up to 0.10.0, the Linux ARM builds were named aarch64. The programs already installed
+      # look for that name when they update: the same files, under both names. Drop
+      # this step when those versions are gone.
+      - name: Keep the former names of the ARM builds
+        run: |
+          shopt -s nullglob
+          for f in "$RUNNER_TEMP"/artifacts/*/*-linux-arm64.tar.gz; do
+            cp -v "$f" "${f%arm64*}aarch64${f##*arm64}"
+          done
+
       # The catalog (every sound ROM's status and factory loudness) and the
       # sounds.dat built from the same whole-catalog run, as release assets
       # front ends can fetch at a stable URL.
@@ -758,7 +768,7 @@ jobs:
           | system | command line | window (GUI) |
           |---|---|---|
           | Linux x86_64 | `rom2altsound-linux-x86_64.tar.gz` | `rom2altsound-gui-linux-x86_64.tar.gz` |
-          | Linux aarch64 | `rom2altsound-linux-aarch64.tar.gz` | `rom2altsound-gui-linux-aarch64.tar.gz` |
+          | Linux arm64 | `rom2altsound-linux-arm64.tar.gz` | `rom2altsound-gui-linux-arm64.tar.gz` |
           | Windows x86_64 (signed) | `rom2altsound-windows-x86_64.zip` | `rom2altsound-gui-windows-x86_64.zip` |
           | macOS Apple Silicon, 11 Big Sur or later (signed, notarized) | `rom2altsound-macos-arm64.tar.gz` | `rom2altsound-gui-macos-arm64.zip` |
           | macOS Intel, 10.15 Catalina or later (signed, notarized) | `rom2altsound-macos-x86_64.tar.gz` | `rom2altsound-gui-macos-x86_64.zip` |

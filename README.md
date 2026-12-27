@@ -51,7 +51,7 @@ level and loop yourself, sound by sound. rom2altsound does it all in one go:
 
 ### Install
 
-**Release binaries** (Linux x86_64/aarch64, Windows x86_64, macOS arm64/x86_64): download
+**Release binaries** (Linux x86_64/arm64, Windows x86_64, macOS arm64/x86_64): download
 the archive for your system from the
 [releases page](https://github.com/Le-Syl21/rom2altsound/releases), unpack it and run
 `rom2altsound` from a terminal. The Windows and macOS binaries are signed. On macOS
@@ -917,7 +917,7 @@ par son. rom2altsound fait tout d'un coup :
 
 ### Installation
 
-**Binaires prêts à l'emploi** (Linux x86_64/aarch64, Windows x86_64, macOS arm64/x86_64) :
+**Binaires prêts à l'emploi** (Linux x86_64/arm64, Windows x86_64, macOS arm64/x86_64) :
 téléchargez l'archive pour votre système sur la
 [page des versions](https://github.com/Le-Syl21/rom2altsound/releases), décompressez-la
 et lancez `rom2altsound` depuis un terminal. Les binaires Windows et macOS sont signés.

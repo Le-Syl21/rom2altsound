@@ -22,11 +22,13 @@ pub struct About {
 impl About {
     /// Starts looking for a newer release.
     pub fn new(ctx: &egui::Context) -> Self {
-        let file = match (std::env::consts::OS, std::env::consts::ARCH) {
-            ("macos", "aarch64") => "macos-arm64.zip".to_owned(),
-            ("macos", arch) => format!("macos-{arch}.zip"),
-            ("windows", arch) => format!("windows-{arch}.zip"),
-            (os, arch) => format!("{os}-{arch}.tar.gz"),
+        let arch = match std::env::consts::ARCH {
+            "aarch64" => "arm64",
+            arch => arch,
+        };
+        let file = match std::env::consts::OS {
+            os @ ("macos" | "windows") => format!("{os}-{arch}.zip"),
+            os => format!("{os}-{arch}.tar.gz"),
         };
         let app = App::new("Le-Syl21/rom2altsound", env!("CARGO_PKG_VERSION"))
             .asset(format!("rom2altsound-gui-{file}"))

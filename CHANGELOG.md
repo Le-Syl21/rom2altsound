@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **`arm64` on every system.** The Linux ARM archives said `aarch64` and the macOS ones
+  `arm64`; all of them say `arm64` now ([#7](https://github.com/Le-Syl21/rom2altsound/issues/7)).
+  The next releases also carry the Linux archives under their former names, so that installed
+  windows and packages still find them.
+
 ## 0.10.0 (2026-12-25)
 
 - **The window offers the newer version.** When a release is out, the bottom of the window
