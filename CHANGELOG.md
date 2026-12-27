@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.10.2 (2026-12-27)
 
 - **The links of the window work.** A click on a link of the About window, or on the page of a
   new release, did nothing. Text can also be copied from and pasted into the window's fields.
+- **The macOS window program is a `.tar.gz`**, like every download but the Windows ones
+  ([#8](https://github.com/Le-Syl21/rom2altsound/issues/8)). The next releases also carry it as
+  a `.zip`, for the windows and packages that look for it.
 
 ## 0.10.1 (2026-12-27)
 

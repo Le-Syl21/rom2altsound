@@ -27,7 +27,7 @@ impl About {
             arch => arch,
         };
         let file = match std::env::consts::OS {
-            os @ ("macos" | "windows") => format!("{os}-{arch}.zip"),
+            "windows" => format!("windows-{arch}.zip"),
             os => format!("{os}-{arch}.tar.gz"),
         };
         let app = App::new("Le-Syl21/rom2altsound", env!("CARGO_PKG_VERSION"))

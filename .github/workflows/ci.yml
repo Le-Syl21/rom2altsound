@@ -183,7 +183,8 @@ jobs:
           grep -A1 LSMinimumSystemVersion "$app/Contents/Info.plist"
           plutil -lint "$app/Contents/Info.plist"
           cp README.md LICENSE pkg-gui/
-          ditto -c -k pkg-gui rom2altsound-gui-${{ matrix.label }}.zip
+          # Without COPYFILE_DISABLE, tar may add ._ files next to the real ones.
+          COPYFILE_DISABLE=1 tar czf rom2altsound-gui-${{ matrix.label }}.tar.gz -C pkg-gui rom2altsound.app README.md LICENSE
 
       - name: Package the window program (Windows)
         if: runner.os == 'Windows'
@@ -320,7 +321,7 @@ jobs:
             echo "::group::sign $art"
             work="$RUNNER_TEMP/$art"
             mkdir -p "$work"
-            ditto -x -k "dl/$art/$art.zip" "$work"
+            tar xzf "dl/$art/$art.tar.gz" -C "$work"
             codesign --force --options runtime \
               --sign "$SIGN_ID" \
               --timestamp "$work/rom2altsound.app"
@@ -349,6 +350,10 @@ jobs:
           done
           for art in "${gui_artifacts[@]}"; do
             xcrun stapler staple "$RUNNER_TEMP/$art/rom2altsound.app"
+            COPYFILE_DISABLE=1 tar czf "$art.tar.gz" -C "$RUNNER_TEMP/$art" rom2altsound.app README.md LICENSE
+            # Up to 0.10.1 this archive was a zip. The programs already installed look for
+            # that name when they update: the same files, in both formats. Drop the zip when
+            # those versions are gone.
             ditto -c -k "$RUNNER_TEMP/$art" "$art.zip"
           done
 
@@ -370,14 +375,18 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: rom2altsound-gui-macos-arm64
-          path: rom2altsound-gui-macos-arm64.zip
+          path: |
+            rom2altsound-gui-macos-arm64.tar.gz
+            rom2altsound-gui-macos-arm64.zip
           overwrite: true
 
       - name: Re-upload the signed x86_64 window program
         uses: actions/upload-artifact@v7
         with:
           name: rom2altsound-gui-macos-x86_64
-          path: rom2altsound-gui-macos-x86_64.zip
+          path: |
+            rom2altsound-gui-macos-x86_64.tar.gz
+            rom2altsound-gui-macos-x86_64.zip
           overwrite: true
 
   # Authenticode-sign the Windows binary with ssign: the Linux runner signs it
@@ -537,7 +546,16 @@ jobs:
               echo "PYTHON=python" >> "$GITHUB_ENV" ;;
             macos-*)
               tar xzf "dl/rom2altsound-$LABEL.tar.gz" -C cli
-              if [ -f "dl/rom2altsound-gui-$LABEL.zip" ]; then
+              if [ -f "dl/rom2altsound-gui-$LABEL.tar.gz" ]; then
+                tar xzf "dl/rom2altsound-gui-$LABEL.tar.gz" -C gui
+                # The zip under the former name holds the same files.
+                if [ -f "dl/rom2altsound-gui-$LABEL.zip" ]; then
+                  mkdir gui-zip
+                  ditto -x -k "dl/rom2altsound-gui-$LABEL.zip" gui-zip
+                  diff -r gui gui-zip
+                fi
+              elif [ -f "dl/rom2altsound-gui-$LABEL.zip" ]; then
+                # Up to 0.10.1 (input release_tag).
                 ditto -x -k "dl/rom2altsound-gui-$LABEL.zip" gui
               fi
               echo "CLI=cli/rom2altsound" >> "$GITHUB_ENV"
@@ -770,8 +788,8 @@ jobs:
           | Linux x86_64 | `rom2altsound-linux-x86_64.tar.gz` | `rom2altsound-gui-linux-x86_64.tar.gz` |
           | Linux arm64 | `rom2altsound-linux-arm64.tar.gz` | `rom2altsound-gui-linux-arm64.tar.gz` |
           | Windows x86_64 (signed) | `rom2altsound-windows-x86_64.zip` | `rom2altsound-gui-windows-x86_64.zip` |
-          | macOS Apple Silicon, 11 Big Sur or later (signed, notarized) | `rom2altsound-macos-arm64.tar.gz` | `rom2altsound-gui-macos-arm64.zip` |
-          | macOS Intel, 10.15 Catalina or later (signed, notarized) | `rom2altsound-macos-x86_64.tar.gz` | `rom2altsound-gui-macos-x86_64.zip` |
+          | macOS Apple Silicon, 11 Big Sur or later (signed, notarized) | `rom2altsound-macos-arm64.tar.gz` | `rom2altsound-gui-macos-arm64.tar.gz` |
+          | macOS Intel, 10.15 Catalina or later (signed, notarized) | `rom2altsound-macos-x86_64.tar.gz` | `rom2altsound-gui-macos-x86_64.tar.gz` |
 
           The window program is a separate download (the command line one stays small); it
           does everything the command line does.
