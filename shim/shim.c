@@ -18,6 +18,7 @@
 #include "sound/votrax.h"
 #include "sound/adpcm.h"
 #include "sound/discrete.h"
+#include "sound/mixer.h"
 
 // Rebuild the board interface table exactly as src/wpc/sndbrd.c does (same X-macro list,
 // index = board type >> 8), so that we can look at a board's manual-command handler.
@@ -1380,4 +1381,14 @@ int shim_m68k_call(int cpu, const unsigned char *code, int len, unsigned lock, u
   cpunum_set_reg(cpu, M68K_SP, sp);
   cpunum_set_reg(cpu, M68K_PC, at);
   return 1;
+}
+
+// The mixer's tap (mixer.h `mixer_set_tap`, a change of rom2altsound's PinMAME): `tap` gets
+// every block of samples a chip hands to the mixer, before the channel's volume and any
+// resampling, and the calls that make a channel play a sample by itself (data NULL). NULL
+// takes it off. The callback's type is spelled out, the way src/ffi.rs declares it, so that
+// a change of `mixer_tap_callback` in PinMAME fails to compile here.
+void shim_mixer_tap(void (*tap)(int channel, const void *data, int len, int is_float, double freq,
+                                int left_volume, int right_volume)) {
+  mixer_set_tap(tap);
 }

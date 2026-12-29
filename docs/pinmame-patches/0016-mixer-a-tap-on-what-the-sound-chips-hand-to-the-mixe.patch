@@ -1,0 +1,119 @@
+From b91c97fd7e0146fc5465c1bca05d32e1076605f3 Mon Sep 17 00:00:00 2001
+From: Le-Syl21 <67423638+Le-Syl21@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 11:28:18 +0000
+Subject: [PATCH] mixer: a tap on what the sound chips hand to the mixer
+
+rom2altsound compares the sounds of a ROM by the samples the chips produce,
+which on some boards (DCS) repeat exactly from one play of a sound to the
+next, where the mix does not: the mixer resamples each channel to the output
+rate, and two plays fall a fraction of a sample apart.
+
+mixer_set_tap() installs a callback that gets every block of a streamed
+channel as mixer_play_streamed_sample_16() receives it, before the channel's
+volume and any resampling, with the block's frequency and the volume the
+mixer applies to it on each side. A channel that is told to play a sample by
+itself (mixer_play_sample(), mixer_play_sample_16()) has no stream of blocks:
+the tap gets that call, with no data.
+
+No tap is set by default (NULL), and nothing changes without one.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01ENsGGxgZ7pU5Z87YfBS2iY
+---
+ src/sound/mixer.c | 38 ++++++++++++++++++++++++++++++++++++++
+ src/sound/mixer.h |  9 +++++++++
+ 2 files changed, 47 insertions(+)
+
+diff --git a/src/sound/mixer.c b/src/sound/mixer.c
+index 49511450..76334966 100644
+--- a/src/sound/mixer.c
++++ b/src/sound/mixer.c
+@@ -1331,6 +1331,35 @@ void mixer_write_config(mame_file *f)
+ }
+ 
+ 
++/***************************************************************************
++	mixer_set_tap
++***************************************************************************/
++
++static mixer_tap_callback mixer_tap;
++
++void mixer_set_tap(mixer_tap_callback tap)
++{
++	mixer_tap = tap;
++}
++
++/* hands the tap a block of the channel (or with data NULL its call to play a sample by itself), with the
++   volume the mixer applies on each side */
++static void mixer_tap_channel(const struct mixer_channel_data * const channel, const void *data, const int len, const double freq)
++{
++	int left = 0, right = 0;
++
++	if (mixer_sound_enabled) {
++		left  = (int)(channel->left_volume  * channel->mixing_level) << channel->gain;
++		right = (int)(channel->right_volume * channel->mixing_level) << channel->gain;
++	}
++	if (!is_stereo || channel->pan == MIXER_PAN_LEFT)
++		right = 0;
++	else if (channel->pan == MIXER_PAN_RIGHT)
++		left = 0;
++	mixer_tap((int)(channel - mixer_channel), data, len, channel->is_float, freq, left, right);
++}
++
++
+ /***************************************************************************
+ 	mixer_play_streamed_sample_16
+ ***************************************************************************/
+@@ -1347,6 +1376,9 @@ void mixer_play_streamed_sample_16(const int ch, const INT16 *data, int len, con
+ 		return;
+ 	channel->is_stream = 1;
+ 
++	if (mixer_tap && len > 0)
++		mixer_tap_channel(channel, data, len, freq);
++
+ 	profiler_mark(PROFILER_MIXER);
+ 
+ 	/* compute the overall mixing volume */
+@@ -1423,6 +1455,9 @@ void mixer_play_sample(const int ch, const INT8 * const data, const int len, con
+ 	if (Machine->sample_rate == 0 || channel->is_stream)
+ 		return;
+ 
++	if (mixer_tap)
++		mixer_tap_channel(channel, NULL, 0, freq);
++
+ 	/* update the state of this channel */
+ 	mixer_update_channel(channel, sound_scalebufferpos(samples_this_frame));
+ 
+@@ -1452,6 +1487,9 @@ void mixer_play_sample_16(const int ch, const INT16 * const data, const int len,
+ 	if (Machine->sample_rate == 0 || channel->is_stream)
+ 		return;
+ 
++	if (mixer_tap)
++		mixer_tap_channel(channel, NULL, 0, freq);
++
+ 	/* update the state of this channel */
+ 	mixer_update_channel(channel, sound_scalebufferpos(samples_this_frame));
+ 
+diff --git a/src/sound/mixer.h b/src/sound/mixer.h
+index 067db728..8343cda8 100644
+--- a/src/sound/mixer.h
++++ b/src/sound/mixer.h
+@@ -99,6 +99,15 @@ void mixer_play_streamed_sample_16(const int channel, const INT16 *data, int len
+ int mixer_samples_this_frame(void);
+ void mixer_set_float_output(int enable);
+ const float *mixer_float_buffer(void);
++
++/* A tap on what the sound chips hand to the mixer, before the channel's volume and any resampling: every
++   block of samples of a streamed channel (INT16, or float when is_float), with the block's frequency and
++   the volume the mixer applies to it on each side (volume * mixing level << gain, where 100*100 is unity;
++   0 on a side the channel does not play on, and with the sound disabled). A channel that is told to play
++   a sample by itself (mixer_play_sample, mixer_play_sample_16) has no stream of blocks: the tap gets that
++   call with data NULL and len 0. NULL (the default) = no tap */
++typedef void (*mixer_tap_callback)(int channel, const void *data, int len, int is_float, double freq, int left_volume, int right_volume);
++void mixer_set_tap(mixer_tap_callback tap);
+ int mixer_need_samples_this_frame(const int channel, const double freq);
+ 
+ /* private functions for user interface only - don't call them from drivers! */
+-- 
+2.43.0
+

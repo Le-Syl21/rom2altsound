@@ -810,7 +810,9 @@ it); the window program offers it as a tick box when it sees both zips. Details:
   from Mars puts its sound effects on channels 1 and 2, and its Martian voices and effects
   on 4 and 5, as identical pairs (107 and 82 pairs), so the game can send a sound to the
   free channel of the pair and let two copies overlap instead of cutting each other. The
-  General's voice (channel 3) has no twin, so a new line cuts the previous one. Twins stay
+  General's voice (channel 3) has no twin, so a new line cuts the previous one. Twins are
+  told by the samples the board's chips produce when two plays give the same ones (DCS:
+  an exact test), else by comparing the two files. Twins stay
   separate by default because they carry this channel information; `manifest.json` marks
   them with `twin_of` and `twin_reason`. `--merge-twins` only shares the WAV file: the CSV
   rows stay distinct.
@@ -1729,7 +1731,9 @@ quand il voit les deux zips. Détails :
   effets des Martiens sur 4 et 5, en paires identiques (107 et 82 paires) : le jeu peut
   envoyer un son sur la voie libre de la paire, et deux copies se superposent au lieu de se
   couper. La voix du Général (voie 3) n'a pas de jumeau : une nouvelle phrase coupe la
-  précédente. Les jumeaux restent séparés par défaut, car ils portent cette information de
+  précédente. Les jumeaux sont reconnus aux échantillons que produisent les puces de la
+  carte quand deux lectures donnent les mêmes (DCS : un test exact), sinon en comparant
+  les deux fichiers. Les jumeaux restent séparés par défaut, car ils portent cette information de
   voie ; `manifest.json` les signale avec `twin_of` et `twin_reason`. `--merge-twins` ne
   fait que partager le fichier WAV : les lignes des CSV restent distinctes.
 - **Ce qu'AltSound ne reproduit pas sur DCS** : la remontée en fondu de la musique après

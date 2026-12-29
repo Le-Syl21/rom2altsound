@@ -37,8 +37,9 @@ machine per process.
 `build.rs` builds PinMAME's static library from the `vendor/pinmame` submodule with the
 `cmake` crate. The submodule points at a fork (Le-Syl21/pinmame, branch `bsmt2000-lle`):
 upstream master (f45e404, with vpinball/pinmame#719 to #723) plus the BSMT2000 low level
-emulation (see "BSMT2000: the chip's own program"); the Cheap Squeak / Turbo Cheap Squeak
-manual commands it used to carry are upstream since #713. `cmake/libpinmame/CMakeLists.txt` expects to be at the root of the source
+emulation (see "BSMT2000: the chip's own program") and a tap on what the sound chips hand
+to the mixer (`mixer_set_tap`, see "Twins"), which nothing uses unless it is set; the Cheap
+Squeak / Turbo Cheap Squeak manual commands it used to carry are upstream since #713. `cmake/libpinmame/CMakeLists.txt` expects to be at the root of the source
 tree (PinMAME's CI copies it there), so a patched copy is generated in Cargo's `OUT_DIR`
 with every tree-relative path made absolute; nothing is written into the submodule. Every
 patch must match, so a PinMAME update that moves things fails the build instead of
@@ -357,7 +358,75 @@ edits).
 ### Twins
 
 Some ROMs hold several commands that play the same audio (sounds.dat says of afm_113b
-"Every sound effect appears twice"). A sound is the **twin** of an earlier one when:
+"Every sound effect appears twice"). A sound is the **twin** of an earlier one when the
+sound chips played the same samples for both (its **fingerprint**: exact), or else when
+their two files are the same within three tolerances (the **residual test**).
+`manifest.json` says which for each twin (`twin.by`: `chip_sha1` or `residual`) and counts
+them (`altsound.twins_by`), as the summary line does.
+
+**The fingerprint** (`chip_sha1`, `src/chipprint.rs`). PinMAME's mixer resamples each
+chip's stream to 44.1 kHz, where two plays of a sound fall a fraction of a sample apart:
+their files are not the same samples (see "No dither"). What the chips hand to the mixer
+can be. rom2altsound's PinMAME has a tap there (`mixer_set_tap` in `sound/mixer.c`, set
+through `shim_mixer_tap`; `docs/pinmame-patches`, 0016): it gets every block of every
+streamed mixer channel before the channel's volume and the resampling, with the block's
+frequency and the volume the mixer applies on each side. Each recording hashes them
+(SHA-1), in a form two plays can share:
+
+- on each mixer channel, the sound is what lies between the value the channel rests on
+  when the recording starts and the value it rests on when the recording ends: the run of
+  one value at each end is left out, however long, and the two values go to the hash with
+  what is between them;
+- a sample counts with the frequency and the volume it is played at; one that plays
+  nothing (a zero, or any value at no volume) is the same at any volume, and a float
+  channel's -0 is 0;
+- a channel that never leaves the value it rests on is not in the hash. The others are,
+  with their number and how many samples after the first of them they start. Channels at
+  different frequencies have no sample in common to count from: a sound that moves such
+  channels has no fingerprint;
+- only a sound that ended by itself has one: a loop, or a sound cut at `--max-secs`, was
+  cut by the recorder, at a place the chips' samples do not show;
+- a mixer channel that a chip makes play a sample by itself (`mixer_play_sample`: a
+  waveform the mixer repeats, not a stream of blocks) is not seen by the tap, so once one
+  has played, no sound of the run gets a fingerprint.
+
+Two sounds with the same fingerprint are twins, whatever their files look like, files
+under 400 ms included (they have no integrated loudness, so the residual test cannot
+compare them).
+
+Measured on three boards (2026-12-29):
+
+- **DCS**, afm_113b (one channel at 31250 Hz, at rest on 0). The 556 sounds that end by
+  themselves have a fingerprint (the other 20 files are loops), the same in three full
+  runs (556 of 556) and when ten of them are played alone (10 of 10). 268 are twins by it,
+  and the residual test, which runs after it, finds no other. 11 of the 268 are files under
+  400 ms. On the other 257 pairs, in one run, the residual test passes 255 (at -69 to -85
+  dB, three of them the same file sample for sample) and rejects two on their length:
+  `0x034B`/`0x00F4`, two samples apart (-77 dB once aligned), and `0x03AB`/`0x0232`, 327
+  samples apart. That sound starts with 7.4 ms at -3 LSB (at the reference volume) before
+  its attack, which the silence trim keeps in some files and not in others: `0x0232`,
+  `0x03AA` and `0x03AB` play it, and which of their three files have it (2.343 s, or 2.335 s
+  without) changed from run to run, three combinations over five runs. The run before the
+  fingerprint had 255 twins: without `0x03AB`, and without `0x0123`/`0x0122`, which the
+  residual test passes in another run.
+- **BSMT2000**, apollo13 (two channels at 23952 Hz, low level emulation). Ten commands
+  played twice in the same order give the same ten fingerprints; six of them played in
+  another order give six other fingerprints. The board rests on a level that depends on
+  what it played before (6 to 30 LSB over these runs), and the sound's own length moves by
+  up to 54 samples. No twin among them, and none in the whole ROM by the residual test.
+- **WPC with YM2151, DAC and HC55516**, taf_l5 (two channels at 55930 Hz, one at 192 kHz,
+  one at 44.1 kHz; sounds that do not end cut at 6 s for the test). 202 of the 227 sounds
+  that end by themselves have a fingerprint; the other 25 move channels at two
+  frequencies. Of 76 sounds played again in another order, 66 have a fingerprint in both
+  runs and none has the same in both, whichever chip plays. No twin in this ROM by either
+  test.
+
+So the fingerprint finds the twins of a DCS board, and on the two other boards measured it
+matches nothing: a sound's samples are not the same from one play to the next there, and
+twins are found by the files, as before.
+
+**The residual test**, for a sound whose fingerprint is that of no earlier sound, or that
+has none. It is the twin of an earlier one when:
 
 - their lengths differ by at most one sample;
 - their integrated loudness differs by at most 0.01 LU;
@@ -379,7 +448,9 @@ sample-exact from run to run (the sound's start against the DCS frame), and a pa
 copies were recorded in a different context can miss the test (afm_113b `--limit 40`,
 four runs, two at each volume: 6, 8, 7 and 6 of the same 8 pairs; `0x0070`/`0x0071` are at
 -78 dB played alone, and were missed in one of the four). The thresholds are in `manifest.json`
-(`altsound.twin_test`). Each sound is compared to the earlier sounds that are not twins themselves, so
+(`altsound.twin_test`).
+
+By either test, each sound is compared to the earlier sounds that are not twins themselves, so
 `twin_of` always names an original. On DCS the reason is the board's channels (see
 "Ducking, stops and channels"): a new command on a channel cuts what was playing there, so
 afm_113b puts its sound effects on channels 1 and 2 and its Martian voices and effects on
@@ -614,7 +685,8 @@ samples (afm_113b: 255 twins at -69 to -85 dB once aligned, 2 of them the same s
 sample; the same code found 212 with the dither, at -64 to -80 dB). The board's own
 samples do repeat: recorded once at the DCS rate, 31250 Hz, where PinMAME's mixer copies
 them without resampling, 209 of afm_113b's 220 twins were the same sample for sample, and
-the other 11 once shifted by one sample.
+the other 11 once shifted by one sample. Twins are now found from those samples, taken
+before the mixer (see "Twins").
 
 **16-bit files.** A file scaled to the factory volume is rounded to 16 bits at that level:
 on a quiet board it has few steps left (apollo13 above), as the board's own output has.
@@ -1426,13 +1498,16 @@ the previous sound could not be stopped), `retried`, `ignores_master_volume`,
 move, the reference's id and move), `board`, `volume_init`, `idle_level` (output level at
 the end, in LSB).
 DCS: `dcs` (see "Ducking, stops and channels").
+`chip_sha1` on a sound that ended by itself: the fingerprint of what the sound chips
+played (see "Twins").
 With the AltSound pack: `twin_of` (the original's id), on DCS `twin_reason` (the two
-channels), and `twin` (`residual_db`,
-`lag_samples`, `length_diff_samples`, `lufs_diff`) on twins, `pack` on every row
+channels), and `twin` on twins (`by`: `chip_sha1` or `residual`; `length_diff_samples`,
+`lufs_diff`, null when a file is under 400 ms; by the residual test also `residual_db`
+and `lag_samples`), `pack` on every row
 (`file`, `file_kind`, `file_reason`, `loop`, `channel`, `duck`, `stop`, `gsound_type`,
 `ducking_profile`: what it became in the CSVs), and at the top level `altsound` (`files`,
 `rows`, `loops_with_smpl`, `intro_loops_extended`, `intro_loop_secs`, `twins`,
-`merged_twins`, `files_referenced`, `dcs`: `voice_channel`, row counts, `duck_values`,
+`twins_by` (how many by `chip_sha1`, how many by `residual`), `merged_twins`, `files_referenced`, `dcs`: `voice_channel`, row counts, `duck_values`,
 `callout_profiles`, `sfx_profiles`, `limits`; `twin_test`).
 With names applied (see "Sound names"): `sounds_dat_name` on a renamed sound, and `names`
 at the top level.

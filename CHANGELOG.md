@@ -8,6 +8,18 @@
   recording gives the same file on every run, and nothing is added that a later gain would
   raise. Levels do not move (afm_113b: -40.27 LUFS, 576 files, 20 loops as before), and the
   twin test finds more of the copies: 255 on afm_113b, against 212 with the dither.
+- **Twins by the board's own samples.** Each sound that ends by itself gets a fingerprint
+  (`chip_sha1` in `manifest.json`): a SHA-1 of the samples the sound chips hand to PinMAME's
+  mixer, taken before it resamples them. Two sounds with the same fingerprint are twins,
+  exactly; the comparison of the two files (the residual test) remains for the others, and
+  `manifest.json` says how each twin was found (`twin.by`, `altsound.twins_by`), as the
+  summary line does. On afm_113b (DCS) the fingerprint finds 268 twins and the residual
+  test none after it; the fingerprints are the same in three full runs. Run on those pairs,
+  the residual test passes 255: it cannot compare the 11 that are files under 400 ms, and
+  it rejects two pairs whose files were not trimmed at the same sample. On the two other boards measured
+  (apollo13's BSMT2000, taf_l5's YM2151, DAC and HC55516) a sound's samples are not the
+  same from one play to the next, the fingerprint matches nothing and twins are found by
+  the files as before. See "Twins" in docs/how-it-works.md.
 
 ## 0.10.2 (2026-12-27)
 

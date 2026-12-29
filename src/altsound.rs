@@ -88,14 +88,28 @@ pub struct Twin {
     pub index: usize,
     /// Index of the earlier sound it duplicates (never itself a twin).
     pub of: usize,
-    /// Residual energy after sub-sample alignment, relative to the signal (dB).
-    pub residual_db: f64,
-    /// Sub-sample offset that minimised the residual (samples).
-    pub lag: f64,
+    /// The test that found it.
+    pub by: TwinBy,
     /// Length difference (samples).
     pub length_diff: usize,
-    /// Integrated loudness difference (LU).
-    pub lufs_diff: f64,
+    /// Integrated loudness difference (LU); none when a file is under 400 ms, which has no
+    /// integrated loudness.
+    pub lufs_diff: Option<f64>,
+}
+
+/// How a twin was found.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TwinBy {
+    /// The sound chips handed the mixer the same samples for both sounds
+    /// (`SoundInfo::chip_sha1`): exact.
+    ChipSamples,
+    /// The two files are the same once aligned, within the three tolerances.
+    Residual {
+        /// Residual energy after sub-sample alignment, relative to the signal (dB).
+        residual_db: f64,
+        /// Sub-sample offset that minimised the residual (samples).
+        lag: f64,
+    },
 }
 
 /// What the pack writer did, for the summary and the manifest.
@@ -107,6 +121,8 @@ pub struct PackReport {
     pub intro_loops_extended: usize,
     pub intro_loop_secs: f64,
     pub twins: usize,
+    /// Of `twins`, those found by the chips' samples; the others by the residual test.
+    pub twins_by_chip_samples: usize,
     pub merged_twins: bool,
     pub files_referenced: usize,
     /// Rows added under the id AltSound looks up for the game's command (`Aliases`).
@@ -1095,7 +1111,8 @@ pub fn aligned_residual(a: &[f64], b: &[f64]) -> (f64, f64) {
 }
 
 /// Finds twins among the written sounds. Each sound is compared to the earlier sounds
-/// that are not twins themselves; the first that passes all three tests is its original.
+/// that are not twins themselves: the one for which the chips played the same samples
+/// (`chip_sha1`) is its original, else the first whose file passes all three tests.
 pub fn find_twins(out_dir: &Path, sounds: &[SoundInfo]) -> Vec<Twin> {
     // Only the length and the loudness of each original stay in memory: a twin must match
     // both almost exactly, so an original's audio is read back from its file only for the
@@ -1108,51 +1125,74 @@ pub fn find_twins(out_dir: &Path, sounds: &[SoundInfo]) -> Vec<Twin> {
         path: std::path::PathBuf,
     }
     let mut originals: Vec<Cand> = Vec::new();
+    // The first sound with each fingerprint: its index, length and loudness.
+    let mut by_chip: std::collections::HashMap<&str, (usize, usize, Option<f64>)> =
+        Default::default();
     let mut twins = Vec::new();
     for (index, s) in sounds.iter().enumerate() {
-        let (Some(file), Some(lufs)) = (&s.file, s.lufs) else {
+        let Some(file) = &s.file else {
             continue;
         };
         let path = out_dir.join(file);
         let Some(frames) = wav_frames(&path) else {
             continue;
         };
+        let sha = s.chip_sha1.as_deref();
+        if let Some(&(of, of_frames, of_lufs)) = sha.and_then(|sha| by_chip.get(sha)) {
+            twins.push(Twin {
+                index,
+                of,
+                by: TwinBy::ChipSamples,
+                length_diff: of_frames.abs_diff(frames),
+                lufs_diff: of_lufs.zip(s.lufs).map(|(a, b)| (a - b).abs()),
+            });
+            continue;
+        }
         let mut audio: Option<Vec<f64>> = None;
         let mut unreadable = false;
-        let found = originals.iter().find_map(|o| {
-            let length_diff = o.frames.abs_diff(frames);
-            let lufs_diff = (o.lufs - lufs).abs();
-            if length_diff > TWIN_MAX_LENGTH_DIFF || lufs_diff > TWIN_MAX_LUFS_DIFF {
-                return None;
-            }
-            if audio.is_none() {
-                match read_wav(&path) {
-                    Some((samples, ch)) => audio = Some(mono(&samples, ch)),
-                    None => {
-                        unreadable = true;
-                        return None;
+        // The files' test needs their loudness, which a file under 400 ms does not have.
+        let found = s.lufs.and_then(|lufs| {
+            originals.iter().find_map(|o| {
+                let length_diff = o.frames.abs_diff(frames);
+                let lufs_diff = (o.lufs - lufs).abs();
+                if length_diff > TWIN_MAX_LENGTH_DIFF || lufs_diff > TWIN_MAX_LUFS_DIFF {
+                    return None;
+                }
+                if audio.is_none() {
+                    match read_wav(&path) {
+                        Some((samples, ch)) => audio = Some(mono(&samples, ch)),
+                        None => {
+                            unreadable = true;
+                            return None;
+                        }
                     }
                 }
-            }
-            let (samples, ch) = read_wav(&o.path)?;
-            let (residual_db, lag) = aligned_residual(&mono(&samples, ch), audio.as_deref()?);
-            (residual_db <= TWIN_MAX_RESIDUAL_DB).then_some(Twin {
-                index,
-                of: o.index,
-                residual_db,
-                lag,
-                length_diff,
-                lufs_diff,
+                let (samples, ch) = read_wav(&o.path)?;
+                let (residual_db, lag) = aligned_residual(&mono(&samples, ch), audio.as_deref()?);
+                (residual_db <= TWIN_MAX_RESIDUAL_DB).then_some(Twin {
+                    index,
+                    of: o.index,
+                    by: TwinBy::Residual { residual_db, lag },
+                    length_diff,
+                    lufs_diff: Some(lufs_diff),
+                })
             })
         });
         match found {
             Some(t) => twins.push(t),
-            None if !unreadable => originals.push(Cand {
-                index,
-                lufs,
-                frames,
-                path,
-            }),
+            None if !unreadable => {
+                if let Some(sha) = sha {
+                    by_chip.insert(sha, (index, frames, s.lufs));
+                }
+                if let Some(lufs) = s.lufs {
+                    originals.push(Cand {
+                        index,
+                        lufs,
+                        frames,
+                        path,
+                    });
+                }
+            }
             None => {}
         }
     }
@@ -1219,6 +1259,7 @@ pub fn write_pack(
 
     let twins = find_twins(out_dir, sounds);
     report.twins = twins.len();
+    report.twins_by_chip_samples = twins.iter().filter(|t| t.by == TwinBy::ChipSamples).count();
     let twin_of = |i: usize| twins.iter().find(|t| t.index == i);
 
     let mut rows = Vec::new();
@@ -1582,12 +1623,21 @@ fn annotate_manifest(
                         )
                     });
                 }
-                e["twin"] = serde_json::json!({
-                    "residual_db": round2(t.residual_db),
-                    "lag_samples": round2(t.lag),
-                    "length_diff_samples": t.length_diff,
-                    "lufs_diff": (t.lufs_diff * 1000.0).round() / 1000.0,
-                });
+                let lufs_diff = t.lufs_diff.map(|d| (d * 1000.0).round() / 1000.0);
+                e["twin"] = match t.by {
+                    TwinBy::ChipSamples => serde_json::json!({
+                        "by": "chip_sha1",
+                        "length_diff_samples": t.length_diff,
+                        "lufs_diff": lufs_diff,
+                    }),
+                    TwinBy::Residual { residual_db, lag } => serde_json::json!({
+                        "by": "residual",
+                        "residual_db": round2(residual_db),
+                        "lag_samples": round2(lag),
+                        "length_diff_samples": t.length_diff,
+                        "lufs_diff": lufs_diff,
+                    }),
+                };
             }
         }
         // What each row became in the two CSVs.
@@ -1617,6 +1667,10 @@ fn annotate_manifest(
         "intro_loops_extended": report.intro_loops_extended,
         "intro_loop_secs": report.intro_loop_secs,
         "twins": report.twins,
+        "twins_by": {
+            "chip_sha1": report.twins_by_chip_samples,
+            "residual": report.twins - report.twins_by_chip_samples,
+        },
         "merged_twins": report.merged_twins,
         "files_referenced": report.files_referenced,
         "dcs": report.dcs,
@@ -1912,10 +1966,12 @@ mod tests {
         let twin = |index, of| Twin {
             index,
             of,
-            residual_db: -70.0,
-            lag: 0.0,
+            by: TwinBy::Residual {
+                residual_db: -70.0,
+                lag: 0.0,
+            },
             length_diff: 0,
-            lufs_diff: 0.0,
+            lufs_diff: Some(0.0),
         };
         let twins = [twin(4, 3), twin(6, 5)];
         let row_sound: Vec<usize> = (0..rows.len()).collect();
@@ -2155,6 +2211,66 @@ mod tests {
             .map(|i| (i as f64 * 0.07).sin() * 1000.0)
             .collect();
         assert!(aligned_residual(&a, &c).0 > -10.0);
+    }
+
+    #[test]
+    fn twins_by_the_chips_samples_first_then_by_the_files() {
+        let dir = std::env::temp_dir().join(format!("r2a-twins-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let wave = |freq: f64, phase: f64, frames: usize| -> Vec<i16> {
+            (0..frames)
+                .map(|i| (((i as f64 + phase) * freq).sin() * 8000.0) as i16)
+                .collect()
+        };
+        let sound = |id: &str, samples: &[i16], sha: Option<&str>| {
+            write_wav(&dir.join(format!("{id}.wav")), samples, 1, 44100).unwrap();
+            let mut s = SoundInfo::for_test(id, "", effects(1, &[1], None, &[]));
+            s.lufs = Some(-20.0);
+            s.chip_sha1 = sha.map(str::to_string);
+            s
+        };
+        let quiet = |mut s: SoundInfo| {
+            s.lufs = None;
+            s
+        };
+        let sounds = [
+            sound("0x0001", &wave(0.05, 0.0, 6000), Some("aa")),
+            // The same file a fraction of a sample later, the chips' samples not the same:
+            // the files say it.
+            sound("0x0002", &wave(0.05, 0.4, 6000), Some("bb")),
+            // The chips' samples of 0x0001, the file trimmed 300 samples shorter: the
+            // files would not say it.
+            sound("0x0003", &wave(0.05, 300.0, 5700), Some("aa")),
+            // Another sound.
+            sound("0x0004", &wave(0.07, 0.0, 6000), Some("cc")),
+            // No fingerprint: the files alone.
+            sound("0x0005", &wave(0.07, 0.3, 6000), None),
+            // The fingerprint of a twin (0x0002) is not an original's: the files again.
+            sound("0x0006", &wave(0.05, 0.2, 6000), Some("bb")),
+            // Under 400 ms a file has no loudness: the fingerprint alone can say it.
+            quiet(sound("0x0007", &wave(0.09, 0.0, 900), Some("dd"))),
+            quiet(sound("0x0008", &wave(0.09, 0.3, 900), Some("dd"))),
+            quiet(sound("0x0009", &wave(0.09, 0.3, 900), None)),
+        ];
+        let twins = find_twins(&dir, &sounds);
+        fs::remove_dir_all(&dir).unwrap();
+        let found: Vec<(usize, usize, bool)> = twins
+            .iter()
+            .map(|t| (t.index, t.of, t.by == TwinBy::ChipSamples))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (1, 0, false),
+                (2, 0, true),
+                (4, 3, false),
+                (5, 0, false),
+                (7, 6, true)
+            ]
+        );
+        assert_eq!(twins[1].length_diff, 300);
+        assert_eq!((twins[1].lufs_diff, twins[4].lufs_diff), (Some(0.0), None));
+        assert!(matches!(twins[0].by, TwinBy::Residual { residual_db, .. } if residual_db < -60.0));
     }
 
     #[test]

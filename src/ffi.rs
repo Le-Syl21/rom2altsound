@@ -3,6 +3,21 @@
 
 use std::ffi::{c_char, c_int, c_uint, c_void};
 
+/// mixer.h `mixer_tap_callback`: a block of `len` samples of mixer channel `ch` (`i16`, or
+/// `f32` when `is_float`), before the channel's volume and any resampling, with its
+/// frequency and the volume the mixer applies on each side (100 * 100 = unity, 0 on a side
+/// the channel does not play on). `data` null: the channel was told to play a sample by
+/// itself (`mixer_play_sample`), which has no stream.
+pub type MixerTap = unsafe extern "C" fn(
+    ch: c_int,
+    data: *const c_void,
+    len: c_int,
+    is_float: c_int,
+    freq: f64,
+    left: c_int,
+    right: c_int,
+);
+
 pub const PINMAME_MAX_PATH: usize = 512;
 pub const AUDIO_FORMAT_INT16: c_int = 0;
 /// PinMAME's mix as it is before the 16-bit output stage: 1.0 is full scale, not clipped
@@ -177,6 +192,9 @@ unsafe extern "C" {
         write: *mut c_int,
     ) -> c_int;
     pub fn shim_trace_count(lost: *mut c_uint) -> c_uint;
+    /// Sets the mixer's tap (mixer.h `mixer_set_tap`, in rom2altsound's PinMAME): `tap` gets
+    /// what the chips hand to the mixer from then on. `None` takes it off.
+    pub fn shim_mixer_tap(tap: Option<MixerTap>);
     pub fn shim_data_burst(board: c_int, bytes: *const u8, n: c_int) -> c_int;
     pub fn shim_p2k_hook() -> c_int;
     pub fn shim_p2k_take(

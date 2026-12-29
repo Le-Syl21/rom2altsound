@@ -96,3 +96,15 @@ All fifteen apply together (`git am`, no conflict) and the result builds as `lib
   the sound the board plays (`FE` is the TMS7000 sample).
 
 Not checked: the audio itself (the bench has no listening path), the ids no game session reached.
+
+## Not for playback: the mixer tap (patch 0016)
+
+`0016` is of another kind: VPinball does not need it and it changes nothing by itself. It
+adds `mixer_set_tap()` to `sound/mixer.c`: a callback that gets every block of samples a
+sound chip hands to the mixer (`mixer_play_streamed_sample_16`), before the channel's
+volume and the resampling, with the block's frequency and the volume the mixer applies on
+each side, and the calls that make a channel play a sample by itself (`mixer_play_sample`,
+`mixer_play_sample_16`), with no data. No tap is set by default. rom2altsound sets one
+(`shim_mixer_tap`) to fingerprint each recorded sound from the chips' own samples, which is
+how it finds twins on DCS (see "Twins" in `docs/how-it-works.md`). The submodule
+`vendor/pinmame` has it on branch `rom2altsound-0.11`.

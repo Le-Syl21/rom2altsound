@@ -701,6 +701,8 @@ struct Recording {
     seq: seqloop::StateLog,
     /// A scratch snapshot.
     snap: Vec<u8>,
+    /// What the chips handed to the mixer meanwhile.
+    chip: crate::chipprint::Capture,
 }
 
 /// Looking for one cycle of a sound that keeps playing.
@@ -925,6 +927,12 @@ pub struct SoundInfo {
     pub loop_unresolved: Option<String>,
     /// False if the previous sound could not be stopped: the file may contain it.
     pub clean_start: bool,
+    /// SHA-1 of what the sound chips handed to the mixer for this sound, before the mixer's
+    /// volume and resampling (`chipprint`): two sounds with the same one are the same
+    /// audio. None for a sound the recorder cut (a loop, `--max-secs`), for one that moves
+    /// mixer channels at two frequencies, and once a chip has played a sample by itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chip_sha1: Option<String>,
     /// The first try played nothing, so the command was played once more (after a stop and
     /// the volume); the fields are those of the second try.
     pub retried: bool,
@@ -1012,6 +1020,7 @@ impl SoundInfo {
             loop_info: None,
             loop_unresolved: None,
             clean_start: true,
+            chip_sha1: None,
             retried: false,
             follows_previous: false,
             ignores_master_volume: false,
@@ -2169,6 +2178,21 @@ impl Extractor {
         pcm.extend(mix.iter().map(|&x| mix_to_i16(x)));
         self.on_audio(&pcm);
         self.pcm = pcm;
+    }
+
+    /// A block of samples a chip handed to the mixer (`ffi::MixerTap`).
+    pub fn on_chip_block(
+        &mut self,
+        ch: c_int,
+        bits: impl Iterator<Item = u32>,
+        float: bool,
+        freq: f64,
+        left: c_int,
+        right: c_int,
+    ) {
+        if let Phase::Record(rec) = &mut self.phase {
+            rec.chip.block(ch, bits, float, freq, left, right);
+        }
     }
 
     /// One emulated frame of mixed audio (interleaved, `channels` per frame).
@@ -4746,6 +4770,7 @@ impl Extractor {
         let search = (matches!(self.pass, Pass::Main | Pass::Retry | Pass::Last)
             && self.opts.loop_max_secs > 0.0)
             .then(|| self.loop_search(&cmd));
+        crate::chipprint::MISSED.store(false, std::sync::atomic::Ordering::Relaxed);
         self.phase = Phase::Record(Box::new(Recording {
             cmd,
             samples: Vec::new(),
@@ -4760,6 +4785,7 @@ impl Extractor {
             unresolved: None,
             seq: Default::default(),
             snap: Vec::new(),
+            chip: Default::default(),
         }));
     }
 
@@ -5320,7 +5346,12 @@ impl Extractor {
     }
 
     /// A main or retry recording: written, measured, stored.
-    fn finish_sound(&mut self, rec: Recording, a: Analysis, ended_by: &'static str) {
+    fn finish_sound(&mut self, mut rec: Recording, a: Analysis, ended_by: &'static str) {
+        // A sound the recorder cut (a loop, the cap) has no end of its own in the chips'
+        // samples: only one that ended by itself has a fingerprint.
+        let chip_sha1 = (ended_by == "silence" && crate::chipprint::whole())
+            .then(|| std::mem::take(&mut rec.chip).fingerprint())
+            .flatten();
         let ch = self.channels.max(1);
         let rate = self.rate;
         let file = (!a.raw.is_empty() && !a.blip)
@@ -5406,6 +5437,7 @@ impl Extractor {
             loop_unresolved: rec.unresolved.clone().filter(|_| ended_by == "max"),
             loop_info,
             clean_start: rec.clean_start,
+            chip_sha1,
             retried: self.pass == Pass::Retry,
             follows_previous: false,
             ignores_master_volume: false,
@@ -7508,6 +7540,7 @@ mod tests {
             unresolved: None,
             seq: Default::default(),
             snap: Vec::new(),
+            chip: Default::default(),
         }
     }
 

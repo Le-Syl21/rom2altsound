@@ -36,6 +36,7 @@ pub mod batch;
 pub mod borrow;
 mod bsmtfw;
 mod catalog;
+mod chipprint;
 mod dcsrom;
 mod drivers;
 mod ducking;
@@ -439,6 +440,45 @@ unsafe extern "C" fn on_audio_available(info: *mut ffi::AudioInfo, _: *mut c_voi
     info.samples_per_frame
 }
 
+/// The mixer's tap (`ffi::MixerTap`), on the emulation thread. A block that comes while
+/// the extractor's state is taken (a call it makes into PinMAME) is counted as missed: the
+/// recording in progress then gets no fingerprint.
+unsafe extern "C" fn on_chip_block(
+    ch: c_int,
+    data: *const c_void,
+    len: c_int,
+    is_float: c_int,
+    freq: f64,
+    left: c_int,
+    right: c_int,
+) {
+    if data.is_null() {
+        chipprint::PLAYED_BY_ITSELF.store(true, Ordering::Relaxed);
+        return;
+    }
+    let Ok(mut state) = STATE.try_lock() else {
+        chipprint::MISSED.store(true, Ordering::Relaxed);
+        return;
+    };
+    let (Some(x), Ok(n)) = (state.as_mut(), usize::try_from(len)) else {
+        return;
+    };
+    if is_float != 0 {
+        let s = unsafe { std::slice::from_raw_parts(data as *const f32, n) };
+        x.on_chip_block(ch, s.iter().map(|v| v.to_bits()), true, freq, left, right);
+    } else {
+        let s = unsafe { std::slice::from_raw_parts(data as *const i16, n) };
+        x.on_chip_block(
+            ch,
+            s.iter().map(|&v| v as u16 as u32),
+            false,
+            freq,
+            left,
+            right,
+        );
+    }
+}
+
 unsafe extern "C" fn on_audio_updated(buf: *mut c_void, samples: c_int, _: *mut c_void) -> c_int {
     // Same thread as the emulator: run as fast as possible from now on.
     if UNTHROTTLE.load(Ordering::Relaxed) {
@@ -820,6 +860,7 @@ fn run(cli: &Cli, job: &Job) -> Result<(), String> {
     }));
 
     progress::phase("boot");
+    unsafe { ffi::shim_mixer_tap(Some(on_chip_block)) };
     let st = unsafe { ffi::PinmameRun(rom_c.as_ptr()) };
     if st != ffi::STATUS_OK {
         return Err(format!("PinmameRun failed (status {st})"));
@@ -908,12 +949,14 @@ fn run(cli: &Cli, job: &Job) -> Result<(), String> {
         )?;
         extended = r.extended.clone();
         println!(
-            "  altsound: {} row(s), {} loop(s) with loop points ({} with an intro of their own, extended to {:.0} s), {} twin(s){}, {} file(s) referenced",
+            "  altsound: {} row(s), {} loop(s) with loop points ({} with an intro of their own, extended to {:.0} s), {} twin(s) ({} by the chips' samples, {} by the residual test){}, {} file(s) referenced",
             r.rows,
             r.loops_with_smpl,
             r.intro_loops_extended,
             r.intro_loop_secs,
             r.twins,
+            r.twins_by_chip_samples,
+            r.twins - r.twins_by_chip_samples,
             if r.merged_twins {
                 " merged"
             } else {
