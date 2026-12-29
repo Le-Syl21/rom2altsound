@@ -5,6 +5,9 @@ use std::ffi::{c_char, c_int, c_uint, c_void};
 
 pub const PINMAME_MAX_PATH: usize = 512;
 pub const AUDIO_FORMAT_INT16: c_int = 0;
+/// PinMAME's mix as it is before the 16-bit output stage: 1.0 is full scale, not clipped
+/// and without the +/-1 LSB dither that stage adds (mixer.c `mix_buffer_f`).
+pub const AUDIO_FORMAT_FLOAT: c_int = 1;
 pub const STATUS_OK: c_int = 0;
 pub const SNDBRD_DOUBLECMD: c_uint = 0x0010;
 /// src/wpc/sndbrd.h: `SNDBRD_TYPE(3, 3)`, the Pinball 2000 DCS2 board.

@@ -446,8 +446,8 @@ unsafe extern "C" fn on_audio_updated(buf: *mut c_void, samples: c_int, _: *mut 
     }
     with_state(|x| {
         let n = samples as usize * x.channels.max(1);
-        let buf = unsafe { std::slice::from_raw_parts(buf as *const i16, n) };
-        x.on_audio(buf);
+        let buf = unsafe { std::slice::from_raw_parts(buf as *const f32, n) };
+        x.on_mix(buf);
         if x.done {
             DONE.store(true, Ordering::Release);
         }
@@ -691,7 +691,7 @@ fn run(cli: &Cli, job: &Job) -> Result<(), String> {
     }
     let vpm_path = ffi::vpm_path(&vpm);
     let config = ffi::Config {
-        audio_format: ffi::AUDIO_FORMAT_INT16,
+        audio_format: ffi::AUDIO_FORMAT_FLOAT,
         sample_rate: 44100,
         vpm_path,
         on_state_updated: None,

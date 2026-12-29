@@ -761,8 +761,8 @@ e.g. X Force (`xforce`), Space Team (`spcteam`)
   (`E2B8`/`E2D8`: `4800`-`B800`, `4A00`-`98FF`, `9C00`-`BA00`), so X Force had sample ROMs,
   undumped like its sound ROM.
   [vpinball/pinmame#729](https://github.com/vpinball/pinmame/pull/729) (open) maps the
-  banks; with no dump they read `FF` and `40`..`7F` are silent (rms 0.5 LSB, the
-  mixer's dither; `40` a click under 0.5 ms), carried by rom2altsound's PinMAME until it is
+  banks; with no dump they read `FF` and `40`..`7F` are silent (rms 0.5 LSB when measured,
+  which was the mixer's dither; `40` a click under 0.5 ms), carried by rom2altsound's PinMAME until it is
   merged.
 - **Limits and what is missing**: the sample ROMs (`40`..`7F` silent, counted as
   `undumped_sample_rom` in the manifest's `coverage`, not as silent commands); the music variants

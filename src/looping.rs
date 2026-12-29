@@ -1,13 +1,13 @@
 //! Finds one cycle of a looping sound in its recording.
 //!
 //! The emulation is deterministic, so a sound that loops forever repeats its output: after
-//! an intro, `x[n] == x[n + period]`, up to the upstream mixer's +/-1 LSB TPDF dither. The
-//! period is rarely a whole number of output samples, though: the board's stream is
+//! an intro, `x[n] == x[n + period]` (the recordings carry no dither, `extract::mix_to_i16`).
+//! The period is rarely a whole number of output samples, though: the board's stream is
 //! resampled to 44.1 kHz (a DCS frame is 240 samples at 31250 Hz, so `F` frames are
 //! `338.688 * F` output samples), with libsamplerate's band-limited sinc converter. Each
 //! cycle is then the previous one delayed by a constant fraction of a sample, and the
 //! comparison delays the signal by that fraction (windowed-sinc interpolation) before
-//! measuring what is left. A window passes when the residual is within the dither or far
+//! measuring what is left. A window passes when the residual is within a few LSB or far
 //! below the signal. A plain integer lag is not enough: for a DCS track of 232 frames
 //! (78575.616 samples) the 0.4-sample offset left -25 dB in bright windows, and only every
 //! 8th cycle (0.07 sample off) passed.
@@ -37,8 +37,8 @@ const ENV_MAX_DIFF: f64 = 0.2;
 const MAX_CANDIDATES: usize = 16;
 /// Verification window, in samples.
 const WIN: usize = 2048;
-/// A window passes when its residual rms is within this many LSB (two dithered copies of
-/// the same signal differ by about 0.6 LSB rms)...
+/// A window passes when its residual rms is within this many LSB (the 16-bit rounding of
+/// two copies of the same signal, a fraction of a sample apart)...
 const ABS_TOL: f64 = 4.0;
 /// ...or at most this far below the window's own rms (-30 dB).
 const REL_TOL: f64 = 0.0316;
@@ -447,7 +447,7 @@ pub struct Seam {
     /// it), which the joint replaces.
     pub natural: i32,
     /// How far the body's first frame is from that next frame: the discontinuity the loop
-    /// adds (0 for a perfect cycle, a few LSB of dither and resampling otherwise).
+    /// adds (0 for a perfect cycle, a few LSB of rounding and resampling otherwise).
     pub error: i32,
     /// The 99th percentile and the largest step between consecutive frames in the body.
     pub p99: i32,

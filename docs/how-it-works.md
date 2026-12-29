@@ -370,9 +370,10 @@ aligned (a linear interpolator left them at -25 to -55 dB: the copies differ by 
 fractional phase of the resampler); different sounds of nearly the same length are above
 0 dB. The test runs on the recordings at the reference volume, in factory mode too (the
 files are scaled to the factory volume after the pack is built, see "Factory mode"): at
-the DCS factory volume, 22 dB lower, PinMAME's ±1 LSB dither is 22 dB closer to the signal
+the DCS factory volume, 22 dB lower, the last steps are 22 dB closer to the signal
 and the silence trim falls a few samples apart, so the same pairs measured -43 to -50 dB
-(about 1 LSB RMS) and up to 105 samples apart in length, and none passed. Which pairs pass
+(about 1 LSB RMS) and up to 105 samples apart in length, and none passed (measured when the
+recordings still carried PinMAME's ±1 LSB dither). Which pairs pass
 can still change a little from one run to the next, at any volume: the emulation is not
 sample-exact from run to run (the sound's start against the DCS frame), and a pair whose
 copies were recorded in a different context can miss the test (afm_113b `--limit 40`,
@@ -576,9 +577,8 @@ a player may have changed. So the user's nvram/cfg are never used:
    gain is then the median of the other files. First the levels (every per-sound level and the loudness
    totals move by the gain, so `manifest.json` and the summary describe the files as
    written); then, after the pack, every file of the board: the recording, read back,
-   times the gain in floating point, plus a TPDF dither of ±1 LSB (the difference of two
-   uniform values from xorshift128 generators seeded by the file name, as PinMAME's
-   `mixer_sh_update` dithers its own output), rounded to the nearest 16-bit value and
+   times the gain in floating point, rounded to the nearest 16-bit value (ties to even,
+   no dither: `extract::scale_round`) and
    clamped (a gain above 0 dB only can clamp; `factory_gain.rewritten.clamped_samples`).
    The loop body (`-loop.wav`) and the extended file are cut again from the scaled
    recording, sample for sample consistent with it, and the `smpl` loop points written
@@ -589,22 +589,38 @@ a player may have changed. So the user's nvram/cfg are never used:
    since the same files measure within 0.05 dB of each other when played alone). If the offset could not be measured, the board's files stay at the
    reference volume and `recorded_volume` says so.
 
-**Why record at the reference and scale.** Recorded straight at the DCS factory volume,
-22 dB lower, the files' content is the same but PinMAME's ±1 LSB dither (added once, to
-16 bits) weighs 22 dB more against the signal: the loop checks' residuals rose (afm_113b
+**Why record at the reference and scale.** DCS and BSMT2000 boards round their own output
+to 16 bits after their volume: recorded straight at the DCS factory volume, 22 dB lower,
+the files' content is the same but its last steps weigh 22 dB more against the signal (at
+its factory volume, level 3 of 31, apollo13's first fifteen sounds peak at 98 to 262 LSB,
+against 3805 to 11392 at the reference; `0x1E` holds 155 distinct sample values, against
+4718). Measured when the recordings still carried PinMAME's ±1 LSB dither, which weighed
+22 dB more too: the loop checks' residuals rose (afm_113b
 `0x0001`: -35.5 dB instead of -47.3), the audio method picked another, worse loop on
 `0x0013` (0.461 s at -1.3 dB, against -15.5 dB at the reference), the silence trim fell a
 few samples apart and no twin passed the twin test. Recorded at the reference and scaled
 after, every analysis is that of the reference volume (`0x0001` -48.0 dB, `0x0013` -15.6
 dB, the twin test back to 0.2.1's) and the files are at the factory level all the same.
-The scaled file and a recording at the factory volume differ only by their dither: both
-are PinMAME's float mix at that level rounded once to 16 bits (the recording at the
-reference carries its own dither too, 22 dB down after the gain). A 24-bit or float WAV
-would not hold more: libpinmame's float output is the same 16-bit mix converted
-(`src_short_to_float_array`), and its mixer has no wider output. The consumers would read
-one (libaltsound decodes with miniaudio, whose WAV decoder reads 16-, 24- and 32-bit PCM
-and float), so the format stays 16-bit PCM. At -22 dB the dither floor is about 74 dB
-below the files' own peaks instead of 96.
+
+**No dither.** The recordings are PinMAME's floating point mix (libpinmame's
+`PINMAME_AUDIO_FORMAT_FLOAT`: the mix before its 16-bit output stage, which adds a TPDF
+dither of ±1 LSB), rounded to 16 bits the way that stage rounds, without the dither
+(`extract::mix_to_i16`). The scaling to the factory volume adds none either. Silence is
+then exact (a board at rest gives one constant value), a recording gives the same file on
+every run of the same samples, and nothing is added that a later gain would raise. What
+stays between two plays of the same sound is the resampler's phase: the board's stream is
+resampled to 44.1 kHz, so two copies sit a fraction of a sample apart and are not the same
+samples (afm_113b: 255 twins at -69 to -85 dB once aligned, 2 of them the same sample for
+sample; the same code found 212 with the dither, at -64 to -80 dB). The board's own
+samples do repeat: recorded once at the DCS rate, 31250 Hz, where PinMAME's mixer copies
+them without resampling, 209 of afm_113b's 220 twins were the same sample for sample, and
+the other 11 once shifted by one sample.
+
+**16-bit files.** A file scaled to the factory volume is rounded to 16 bits at that level:
+on a quiet board it has few steps left (apollo13 above), as the board's own output has.
+A 24-bit file would keep the steps of the reference recording (libaltsound decodes with
+miniaudio, whose WAV decoder reads 16-, 24- and 32-bit PCM and float); the format is
+16-bit PCM for now, and `--volume reference` writes the recordings as they are.
 
 ### Reference volume
 
@@ -1163,10 +1179,10 @@ On two-board machines the id is `board<<8 | byte`, so `0x0105` means byte 05 on 
 
 ### Silence
 
-The upstream mixer adds +/-1 LSB TPDF dither, so a sample within 2 LSB of the idle level counts
-as silence. The idle level is not always 0: WPCS and System 11 boards hold their DAC on the
+A sample within 2 LSB of the idle level counts as silence (the recordings carry no dither;
+the margin is for the last steps of a board's own output). The idle level is not always 0: WPCS and System 11 boards hold their DAC on the
 last value a sound wrote (whirl_l3 idled at +2056, and +6264 or +10248 after some sounds).
-Each frame whose span stays within the dither updates the per-channel idle level. All
+Each frame whose span stays within that margin updates the per-channel idle level. All
 decisions use emulated time.
 
 On those boards the DACs are AC-coupled once the game has booted (`shim_dac_ac_couple`:
@@ -1187,8 +1203,8 @@ the output at flat DC offsets for seconds, stepping between them, before coming 
 `69`: -114, -288, -90, -16).
 The idle tracker treats each step as sound, so the file used to run until the last one. The
 end is now walked back over such steps: a burst of moving samples of at most 10 ms that
-changes the level, after a level held for at least 40 ms within 16 LSB and with no more
-motion than the dither (standard deviation at most 1 LSB; the real plateaus measure 0.5).
+changes the level, after a level held for at least 40 ms within 16 LSB and with next to no
+motion (standard deviation at most 1 LSB; the real plateaus measured 0.5 under PinMAME's dither).
 Without that last condition a quiet decaying tail around 0 passed for held levels (apollo13
 `76`, sd 2 to 3.7 LSB at about -74 dBFS, was cut from 3.92 to 3.53 s). The file ends where
 the first held level starts (gnr_300 `67`: 5.95 to 3.95 s; xfiles `69`: 2.29 to 1.83 s). A
@@ -1204,8 +1220,7 @@ The pack then plays the body alone, or for a loop with an intro of its own, an e
 file (see AltSound pack).
 
 - **Audio** (`method: "audio"`, every board, `src/looping.rs`). The emulation is
-  deterministic, so after an intro `x[n] = x[n + period]`, up to PinMAME's +/-1 LSB TPDF
-  dither. The period is rarely a whole number of output samples: the board's stream is
+  deterministic, so after an intro `x[n] = x[n + period]`. The period is rarely a whole number of output samples: the board's stream is
   resampled to 44.1 kHz with libsamplerate's sinc converter (a DCS frame, 240 samples at
   31250 Hz, is 338.688 output samples), so each cycle is the previous one delayed by a
   constant fraction of a sample. The comparison applies that fraction (a 33-tap
@@ -1307,7 +1322,7 @@ the body starts one verification window after it at least, then at the quietest 
 within a second, so `intro_samples` is never 0 when this is not, and a loop without an
 intro of its own has it near 0), `period_exact_samples` (with the fraction), `period_secs`, `cycles`, `method`, `confidence` (1 minus
 the worst window's residual-to-signal ratio: 0.999 at -60 dB, 0.968 at -30 dB, lower only
-for a near-silent loop judged within the dither), `residual_db`, `verified_secs`,
+for a near-silent loop judged within a few LSB), `residual_db`, `verified_secs`,
 `loop_file`, `seam` (`joint_step`: the step played at the joint, last frame of the body to
 its first; `natural_step`: the step the recording makes there, last frame of the body to the
 next one; `error`: the difference between the two, i.e. the discontinuity the loop adds;

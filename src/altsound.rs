@@ -39,7 +39,7 @@ pub const ALTSOUND_INI: &str = "altsound.ini";
 /// - Lengths within one sample of each other.
 /// - Integrated loudness within 0.01 LU.
 /// - After aligning the two files to a fraction of a sample, the residual is at the level
-///   of 16-bit dither / resampling noise relative to the signal.
+///   of 16-bit rounding / resampling noise relative to the signal.
 pub const TWIN_MAX_LENGTH_DIFF: usize = 1;
 pub const TWIN_MAX_LUFS_DIFF: f64 = 0.01;
 pub const TWIN_MAX_RESIDUAL_DB: f64 = -60.0;
@@ -911,7 +911,7 @@ pub struct ScaleReport {
 
 /// Factory volume: writes every file of each sound again at `gains[i]` (linear; 1 leaves
 /// the sound alone), from its recording made at the reference volume once the pack has
-/// been built from it. The recording is scaled once (`extract::scale_tpdf`); its loop body
+/// been built from it. The recording is scaled once (`extract::scale_round`); its loop body
 /// (`-loop.wav`) and its extended file (`extended`: sound index, file, cycles, from
 /// `PackReport::extended`) are cut from the scaled recording again, so that the three stay
 /// sample for sample consistent, and the `smpl` loop points are written again when
@@ -939,7 +939,7 @@ pub fn scale_files(
             .into_samples::<i16>()
             .collect::<Result<_, _>>()
             .map_err(|e| err(&path, &e))?;
-        let (scaled, clamped) = crate::extract::scale_tpdf(&samples, gain, file);
+        let (scaled, clamped) = crate::extract::scale_round(&samples, gain);
         report.clamped_samples += clamped;
         write_wav(&path, &scaled, ch as u16, rate).map_err(|e| err(&path, &e))?;
         report.files += 1;
@@ -2194,12 +2194,12 @@ mod tests {
         let r = scale_files(&dir, &[s], &[0.1], &ext, true).unwrap();
         assert_eq!((r.files, r.clamped_samples), (3, 0));
         let (scaled, _) = read_wav(&dir.join(main)).unwrap();
-        // Within the dither (+-1 LSB) and the rounding of the exact product.
+        // The nearest 16-bit value of the exact product: no dither is added.
         assert!(
             scaled
                 .iter()
                 .zip(&rec)
-                .all(|(&y, &x)| (f64::from(y) - f64::from(x) * 0.1).abs() <= 1.5)
+                .all(|(&y, &x)| (f64::from(y) - f64::from(x) * 0.1).abs() <= 0.5)
         );
         // The body and the extended file are cut from the same scaled samples.
         let (body, _) = read_wav(&dir.join("0x0009-t-loop.wav")).unwrap();

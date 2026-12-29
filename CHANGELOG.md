@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **No more dither in the recordings.** The sounds are taken from PinMAME's floating point
+  mix, before the 16-bit stage where it adds ±1 LSB of noise, and rounded to 16 bits without
+  it; the scaling to the factory volume adds none either. Silence is exact, the same
+  recording gives the same file on every run, and nothing is added that a later gain would
+  raise. Levels do not move (afm_113b: -40.27 LUFS, 576 files, 20 loops as before), and the
+  twin test finds more of the copies: 255 on afm_113b, against 212 with the dither.
+
 ## 0.10.2 (2026-12-27)
 
 - **The links of the window work.** A click on a link of the About window, or on the page of a

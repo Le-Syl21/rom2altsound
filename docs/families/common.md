@@ -109,7 +109,7 @@ set to 0, so the emulation runs as fast as the host allows.
 Per command (`Extractor::step`, `Phase::Record`):
 
 - **Silence**: a sample within 2 LSB (`SILENCE`) of the channel's idle level; the idle
-  level follows any frame whose span stays within the dither (`track_idle_level`), so a
+  level follows any frame whose span stays within that margin (`track_idle_level`), so a
   board that idles on a constant non-zero level is silent there.
 - `no_sound`: nothing above silence 1.5 s (`--no-sound-secs`) after the last byte: no
   file.
@@ -192,7 +192,7 @@ Three methods, tried in this order on a sound still playing (`loop_check`):
 
 - **DCS track program** (`dcs-catalog`, DCS and Pinball 2000 only, `src/dcsrom.rs`).
 - **Audio** (`audio`, every board, `src/looping.rs`): the recording repeats sample-exactly
-  (up to the dither and a fraction of a sample) over two cycles and at least 20 s.
+  (up to a fraction of a sample) over two cycles and at least 20 s.
 - **Sound CPU state** (`sequencer-state`, every board but DCS, `src/seqstate.rs`,
   `src/seqloop.rs`): the registers and the plain RAM (`MRA_RAM` entries of the read map)
   of the audio CPUs with an 8-bit data bus, read at the end of every frame

@@ -27,8 +27,9 @@ use crate::loudness::{self, Aggregate, FileLoudness};
 use crate::volume::{self, VolumeCmd};
 use crate::{dcsrom, ducking, ffi, looping, seqloop, seqstate};
 
-/// A sample within this many LSB of the idle level is digital silence: the upstream mixer
-/// adds +/-1 LSB TPDF dither.
+/// A sample within this many LSB of the idle level is digital silence. The recordings
+/// carry no dither (`mix_to_i16`); the margin is for the last steps of a board's own
+/// output around its idle level.
 const SILENCE: i16 = 2;
 /// PinMAME's commander sends one manual command every 4th frame (snd_cmd.c `playCmd`).
 const FRAMES_PER_SEND: u32 = 4;
@@ -390,8 +391,9 @@ const DC_STEP_GAP_SECS: f64 = 0.010;
 /// A held level drifts slightly (gnr_300 `67`, xfiles `69`: spans of 3 to 8 LSB over
 /// 0.1 to 1.6 s); it stays within this span, in LSB (-66 dBFS).
 const DC_HOLD_MAX_SPAN: i32 = 16;
-/// A held level is the upstream mixer's dither around a constant: its standard deviation,
-/// in LSB, stays at about 0.5 (gnr_300 `67`, xfiles `56` and `69`: 0.50 to 0.53). A quiet
+/// A held level is a constant: its standard deviation, in LSB, was about 0.5 under the
+/// upstream mixer's dither (gnr_300 `67`, xfiles `56` and `69`: 0.50 to 0.53), and is
+/// lower now that the recordings carry none (`mix_to_i16`). A quiet
 /// decaying tail also fits in `DC_HOLD_MAX_SPAN` but moves more (apollo13 `76`: sd 2.0 to
 /// 3.7 around 0, about -74 dBFS), and is sound, not a held level.
 const DC_HOLD_MAX_SD: f64 = 1.0;
@@ -792,7 +794,7 @@ pub struct LoopInfo {
     pub method: &'static str,
     /// 1 minus the worst window's residual-to-signal ratio when one cycle is compared with
     /// the next (`residual_db`): 0.999 at -60 dB, 0.968 at -30 dB (the acceptance limit),
-    /// lower only for a near-silent loop judged within the dither.
+    /// lower only for a near-silent loop judged within a few LSB (`looping::ABS_TOL`).
     pub confidence: f64,
     pub residual_db: f64,
     /// How long the repetition was checked over.
@@ -1128,7 +1130,7 @@ struct FactoryGainReport<'a> {
 }
 
 const FACTORY_GAIN_METHOD: &str = "each board with a master volume is recorded at its reference volume, where every analysis runs (silence trimming, end of sound, loops, twins, chips pass), then its files (recording, loop body, extended file) are written again scaled by its factory offset (factory_offset: the median, over a few files played again at the factory volume, of factory minus reference level); scaled_minus_replay_db in factory_offset compares the scaled files with those replays. A board without a volume stage, or left at its power-on level by the game, is recorded at its only level and not scaled";
-const FACTORY_GAIN_ROUNDING: &str = "gain applied in floating point to the 16-bit recording, then one rounding to 16 bits with a TPDF dither of +-1 LSB, as PinMAME's mixer rounds its own output (mixer.c)";
+const FACTORY_GAIN_ROUNDING: &str = "gain applied in floating point to the 16-bit recording, then one rounding to the nearest 16-bit value, without dither: the same recording gives the same file";
 
 /// The volume one board's files are recorded at (manifest `recorded_volume`).
 #[derive(Clone, Debug, Serialize)]
@@ -1572,6 +1574,8 @@ pub struct Extractor {
     boot_loud_frames: u64,
     /// Per-channel idle (DC) level, see `track_idle_level`.
     idle: Vec<i32>,
+    /// The current frame of the mix as 16-bit samples (`on_mix`), kept between frames.
+    pcm: Vec<i16>,
     phase: Phase,
     pass: Pass,
     sender: VecDeque<Send>,
@@ -1753,6 +1757,7 @@ impl Extractor {
             t: 0,
             silent_run: 0,
             idle: Vec::new(),
+            pcm: Vec::new(),
             phase: Phase::Boot,
             pass: Pass::Main,
             sender: VecDeque::new(),
@@ -2156,6 +2161,16 @@ impl Extractor {
         &self.refresh_labels
     }
 
+    /// One emulated frame of PinMAME's mix in floating point (interleaved, `channels` per
+    /// frame), taken to 16 bits by `mix_to_i16`.
+    pub fn on_mix(&mut self, mix: &[f32]) {
+        let mut pcm = std::mem::take(&mut self.pcm);
+        pcm.clear();
+        pcm.extend(mix.iter().map(|&x| mix_to_i16(x)));
+        self.on_audio(&pcm);
+        self.pcm = pcm;
+    }
+
     /// One emulated frame of mixed audio (interleaved, `channels` per frame).
     pub fn on_audio(&mut self, buf: &[i16]) {
         if self.trace.is_none() {
@@ -2245,8 +2260,8 @@ impl Extractor {
     }
 
     /// Some boards idle at a constant non-zero level (whirl_l3 sits at +2056 after its boot
-    /// sound). Silence is "within the dither of the idle level": a whole frame whose span stays
-    /// within the dither is silent and updates the per-channel idle level.
+    /// sound). Silence is "within `SILENCE` of the idle level": a whole frame whose span stays
+    /// within it is silent and updates the per-channel idle level.
     fn track_idle_level(&mut self, buf: &[i16], ch: usize) {
         self.idle.resize(ch, 0);
         for (c, idle) in self.idle.iter_mut().enumerate() {
@@ -6986,8 +7001,8 @@ fn held_dc_start(s: &[i16], ch: usize, first: usize, end: usize, rate: u32) -> u
             .zip(b)
             .any(|(&x, &y)| (x as i32 - y as i32).abs() > 2 * SILENCE as i32)
     };
-    // Frames `from..to` hold one level on every channel: a narrow span, and no more motion
-    // than the dither.
+    // Frames `from..to` hold one level on every channel: a narrow span, and next to no
+    // motion (`DC_HOLD_MAX_SD`).
     let held = |from: usize, to: usize| {
         let n = to.saturating_sub(from) as f64;
         (0..ch).all(|c| {
@@ -7117,47 +7132,25 @@ fn round3(x: f64) -> f64 {
     (x * 1000.0).round() / 1000.0
 }
 
-/// `samples` times `gain`, back to 16 bits the way PinMAME's mixer does it once per sample
-/// (mixer.c `mixer_sh_update`): in floating point, plus a TPDF dither of +-1 LSB (the
-/// difference of two uniform values in [0, 1), from xorshift128 generators), rounded to
-/// the nearest integer and clamped to full scale. `seed` (the file name) seeds the
-/// generators, so that a file is written the same on every run and no two files share
-/// their dither. Returns the samples and how many were clamped.
-pub(crate) fn scale_tpdf(samples: &[i16], gain: f64, seed: &str) -> (Vec<i16>, usize) {
-    // FNV-1a of the seed, spread over the two generators' states.
-    let h = seed.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
-    });
-    let mut state = [
-        [
-            0x4b27_a8b8 ^ h as u32,
-            0x0f03_3a28,
-            0x2839_7f11,
-            0x486b_c179 ^ (h >> 32) as u32,
-        ],
-        [
-            0x4371_9fc0 ^ (h >> 16) as u32,
-            0xffb5_a3c0,
-            0x19c2_1d46,
-            0xa877_0a93 ^ h as u32,
-        ],
-    ];
-    // xorshift128, a value in [0, 1) from its top 23 bits (mixer.c `xorshift`).
-    fn next(s: &mut [u32; 4]) -> f64 {
-        let t = s[0] ^ (s[0] << 11);
-        s[0] = s[1];
-        s[1] = s[2];
-        s[2] = s[3];
-        s[3] ^= (s[3] >> 19) ^ t ^ (t >> 8);
-        f64::from(s[3] >> 9) / f64::from(1u32 << 23)
-    }
+/// One sample of PinMAME's floating point mix (1.0 = full scale) as the 16-bit sample its
+/// own output stage gives (mixer.c `mixer_sh_update`: times 32768, rounded to the nearest
+/// integer, ties to even as `lrintf` does, and clamped to full scale), without the +/-1 LSB
+/// dither that stage adds. Two plays of a sound still differ by the phase of PinMAME's
+/// resampler (docs/how-it-works.md, "No dither").
+pub(crate) fn mix_to_i16(x: f32) -> i16 {
+    (x * 32768.0).round_ties_even().clamp(-32768.0, 32767.0) as i16
+}
+
+/// `samples` times `gain`, back to 16 bits: in floating point, rounded to the nearest
+/// integer (ties to even) and clamped to full scale. No dither is added: the same
+/// recording gives the same file, sample for sample, on every run and under every
+/// command that plays it. Returns the samples and how many were clamped.
+pub(crate) fn scale_round(samples: &[i16], gain: f64) -> (Vec<i16>, usize) {
     let mut clamped = 0;
     let out = samples
         .iter()
         .map(|&x| {
-            let [a, b] = &mut state;
-            let dither = next(a) - next(b);
-            let v = (f64::from(x) * gain + dither).round();
+            let v = (f64::from(x) * gain).round_ties_even();
             if !(-32768.0..=32767.0).contains(&v) {
                 clamped += 1;
             }
@@ -7379,7 +7372,7 @@ mod tests {
     #[test]
     fn trim_keeps_a_quiet_decaying_tail() {
         // apollo13 0x76's shape: the sound, then a tail around 0 that fits in the held span
-        // but moves more than the dither (sd about 1.4 here), between short bursts that
+        // but moves more than a held level does (sd about 1.4 here), between short bursts that
         // leave it at another sample value.
         let mut s = tone();
         for _ in 0..3 {
@@ -7389,7 +7382,7 @@ mod tests {
         }
         let end = s.len();
         assert_eq!(held_dc_start(&s, 1, 0, end, 44100), end);
-        // The same steps between dithered levels (sd 0.5) are held levels.
+        // The same steps between levels that barely move (sd 0.5) are held levels.
         let mut s = tone();
         let sound_end = s.len();
         for level in [-121, 19] {
@@ -7410,30 +7403,39 @@ mod tests {
     }
 
     #[test]
-    fn scaling_dithers_like_pinmame() {
+    fn scaling_rounds_without_dither() {
         let x: Vec<i16> = (0..20000)
             .map(|i| ((i * 37) % 2001 - 1000) as i16)
             .collect();
-        let (a, clamped) = scale_tpdf(&x, 0.25, "a.wav");
+        let (a, clamped) = scale_round(&x, 0.25);
         assert_eq!(clamped, 0);
-        // TPDF of +-1 LSB, then rounding: at most 1.5 LSB from the exact product, zero mean.
-        let err: Vec<f64> = a
-            .iter()
-            .zip(&x)
-            .map(|(&y, &x)| f64::from(y) - f64::from(x) * 0.25)
-            .collect();
-        assert!(err.iter().all(|e| e.abs() <= 1.5));
-        let mean = err.iter().sum::<f64>() / err.len() as f64;
-        assert!(mean.abs() < 0.02, "{mean}");
-        // TPDF variance 1/6, plus 1/12 for the rounding: 0.5 LSB RMS.
-        let rms = (err.iter().map(|e| e * e).sum::<f64>() / err.len() as f64).sqrt();
-        assert!((rms - 0.5).abs() < 0.03, "{rms}");
-        // The same file gets the same dither, another file another.
-        assert_eq!(scale_tpdf(&x, 0.25, "a.wav").0, a);
-        assert_ne!(scale_tpdf(&x, 0.25, "b.wav").0, a);
+        // The nearest 16-bit value: at most half an LSB from the exact product.
+        assert!(
+            a.iter()
+                .zip(&x)
+                .all(|(&y, &x)| (f64::from(y) - f64::from(x) * 0.25).abs() <= 0.5)
+        );
+        // Silence stays silence, and a recording always gives the same samples.
+        assert_eq!(scale_round(&[0, 1, -1, 0], 0.25).0, [0, 0, 0, 0]);
+        assert_eq!(scale_round(&x, 0.25).0, a);
         // Clamped at full scale above 0 dB.
-        let (b, clamped) = scale_tpdf(&[30000, -30000, 100], 2.0, "c.wav");
+        let (b, clamped) = scale_round(&[30000, -30000, 100], 2.0);
         assert_eq!((b[0], b[1], clamped), (32767, -32768, 2));
+    }
+
+    #[test]
+    fn the_mix_becomes_16_bits_without_dither() {
+        // PinMAME's own rounding (times 32768, nearest, ties to even), clamped at full scale.
+        assert_eq!(mix_to_i16(0.0), 0);
+        assert_eq!(mix_to_i16(0.5), 16384);
+        assert_eq!(mix_to_i16(-0.25), -8192);
+        assert_eq!(mix_to_i16(1.5 / 32768.0), 2);
+        assert_eq!(mix_to_i16(2.5 / 32768.0), 2);
+        assert_eq!(mix_to_i16(0.4 / 32768.0), 0);
+        assert_eq!(mix_to_i16(1.0), 32767);
+        assert_eq!(mix_to_i16(3.0), 32767);
+        assert_eq!(mix_to_i16(-1.0), -32768);
+        assert_eq!(mix_to_i16(-3.0), -32768);
     }
 
     #[test]

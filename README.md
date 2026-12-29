@@ -623,15 +623,20 @@ board family, whatever the table:
 not clip, and every analysis runs on those recordings: silence trimming, where a sound
 ends, loops, twins, the chips pass. Only then are the files written again at the factory
 volume, scaled by the board's **factory offset**, measured by playing a few files again at
-the factory volume (Attack from Mars: -22.44 dB, the same on every file to 0.02 dB). At
-22 dB down, PinMAME's ±1 LSB dither would weigh 22 dB more against a quiet signal, and loop
+the factory volume (Attack from Mars: -22.44 dB, the same on every file to 0.02 dB). These
+boards round their own output to 16 bits after their volume: 22 dB down, the steps are
+22 dB coarser against the signal (Apollo 13's first fifteen sounds peak at 98 to 262 of
+32768 at its factory volume, against 3805 to 11392 at the reference), and loop
 points, loop checks and twin tests would suffer from it: recorded loud and scaled after,
 they are the same as at the reference volume, and the files are at the factory level all
 the same (checked on the replayed files, `scaled_minus_replay_db`: on Attack from Mars each
 one within 0.02 dB of what PinMAME plays at the factory volume; Whitestar sounds follow the
-master volume less tightly, Monopoly's within 0.25 dB). The gain is applied in floating point and
-the result rounded once to 16 bits with a ±1 LSB TPDF dither, as PinMAME's mixer rounds
-its own output; a 24-bit file would hold nothing more, so the files stay 16-bit.
+master volume less tightly, Monopoly's within 0.25 dB). No dither is added anywhere: the
+recordings are PinMAME's floating point mix rounded to 16 bits (not its 16-bit output,
+which carries a ±1 LSB dither), the gain is applied in floating point and the result rounded
+once to the nearest 16-bit value. Silence is exact silence, and the same recording always
+gives the same file. The files are 16-bit: at the factory volume of a quiet board they
+have few steps left, and `--volume reference` (below) keeps the recordings as they are.
 
 `manifest.json` says, per board, which volume the files are at and where it comes from
 (`recorded_volume`), the gain applied (`factory_gain`), and the measured offset
@@ -1526,16 +1531,21 @@ qui ne sature pas, et toutes les analyses se font sur ces enregistrements : sile
 coupés, fin des sons, boucles, jumeaux, passe par puce. Ensuite seulement, les fichiers
 sont réécrits au volume d'usine, multipliés par l'**écart d'usine** de la carte, mesuré en
 rejouant quelques fichiers au volume d'usine (Attack from Mars : -22,44 dB, le même sur
-chaque fichier à 0,02 dB près). À 22 dB plus bas, le bruit de ±1 LSB que PinMAME ajoute
-pèserait 22 dB de plus face à un signal faible, et les points de boucle, la vérification
+chaque fichier à 0,02 dB près). Ces cartes arrondissent leur propre sortie à 16 bits après
+leur volume : 22 dB plus bas, les pas sont 22 dB plus grossiers face au signal (les quinze
+premiers sons d'Apollo 13 culminent entre 98 et 262 sur 32768 à son volume d'usine, contre
+3805 à 11392 au volume de référence), et les points de boucle, la vérification
 des boucles et la recherche des jumeaux en pâtiraient : enregistrés fort puis réduits, ils
 sont ceux du volume de référence, et les fichiers sont bien au niveau d'usine (vérifié sur
 les fichiers rejoués, `scaled_minus_replay_db` : sur Attack from Mars chacun à 0,02 dB de ce
 que PinMAME joue au volume d'usine ; les sons Whitestar suivent le volume général de moins
-près, ceux de Monopoly à 0,25 dB). Le gain est appliqué en virgule flottante et le résultat
-arrondi une seule fois à 16 bits avec un bruit TPDF de ±1 LSB, comme le mélangeur de
-PinMAME arrondit sa propre sortie ; un fichier 24 bits n'en contiendrait pas plus : les
-fichiers restent en 16 bits.
+près, ceux de Monopoly à 0,25 dB). Aucun bruit n'est ajouté nulle part : les
+enregistrements sont le mélange en virgule flottante de PinMAME arrondi à 16 bits (et non
+sa sortie 16 bits, qui porte un bruit de ±1 LSB), le gain est appliqué en virgule flottante
+et le résultat arrondi une seule fois à la valeur 16 bits la plus proche. Un silence est
+un vrai silence, et un même enregistrement donne toujours le même fichier. Les fichiers
+sont en 16 bits : au volume d'usine d'une carte peu forte il leur reste peu de pas, et
+`--volume reference` (plus bas) garde les enregistrements tels quels.
 
 `manifest.json` indique, carte par carte, le volume des fichiers et d'où il vient
 (`recorded_volume`), le gain appliqué (`factory_gain`) et l'écart mesuré
